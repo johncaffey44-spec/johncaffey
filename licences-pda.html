@@ -1,0 +1,2650 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Licences PDA · Explorateur du parc</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%237c3aed'/%3E%3Cstop offset='.5' stop-color='%234f46e5'/%3E%3Cstop offset='1' stop-color='%230891b2'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Crect x='21' y='12' width='22' height='40' rx='5' fill='none' stroke='white' stroke-width='4'/%3E%3Cpath d='M27 24h10M27 31h10M27 38h6' stroke='white' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+/* =========================================================
+   Jetons de design — clair / sombre
+   ========================================================= */
+:root{
+  --font:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,"Liberation Mono",monospace;
+  --r:16px;--r-sm:10px;
+  --g-brand:linear-gradient(135deg,#7c3aed 0%,#4f46e5 48%,#0891b2 100%);
+  --g-hero:
+    radial-gradient(1100px 520px at 6% -25%,rgba(168,85,247,.60),transparent 60%),
+    radial-gradient(900px 480px at 96% -15%,rgba(14,165,233,.55),transparent 60%),
+    radial-gradient(800px 420px at 55% 135%,rgba(20,184,166,.40),transparent 60%),
+    linear-gradient(135deg,#1e1b4b 0%,#312e81 45%,#0c4a6e 100%);
+  --bg:#f3f4fa;--surface:#fff;--surface-2:#f7f8fc;--surface-3:#eceef7;
+  --ink:#151829;--ink-2:#545b70;--ink-3:#767c91;
+  --line:#e4e6f0;--line-2:#d3d7e5;
+  --accent:#4f46e5;--accent-2:#7c3aed;--accent-soft:#eef0ff;--accent-ink:#3730a3;
+  --bar-soft:rgba(99,102,241,.11);
+  --st-good:#0aac23;--st-warn:#fbb315;--st-serious:#f18a59;--st-crit:#dc3c3d;--st-free:#7c879c;--st-none:#a4abbb;
+  --series-1:#257de0;--grid:#e7e7e7;--axis:#c2c2c2;
+  --shadow:0 1px 2px rgba(20,24,50,.05),0 6px 20px rgba(20,24,50,.06);
+  --shadow-lg:0 24px 60px rgba(30,27,75,.20);
+  --glow-1:rgba(124,58,237,.08);--glow-2:rgba(8,145,178,.08);
+  --search-bg:rgba(255,255,255,.98);--search-ink:#151829;
+  --mark:rgba(250,204,21,.45);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:where(:not([data-theme="light"])){
+    --bg:#090d1a;--surface:#111730;--surface-2:#0d1328;--surface-3:#1a2243;
+    --ink:#e9ebf6;--ink-2:#a6acc6;--ink-3:#8088a6;
+    --line:#222a4b;--line-2:#2f3862;
+    --accent:#818cf8;--accent-2:#a78bfa;--accent-soft:#1e2452;--accent-ink:#c7cbff;
+    --bar-soft:rgba(129,140,248,.15);
+    --st-free:#8a94ab;--st-none:#5c6582;
+    --series-1:#338ced;--grid:#232a47;--axis:#3a4368;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25);
+    --shadow-lg:0 24px 60px rgba(0,0,0,.5);
+    --glow-1:rgba(124,58,237,.16);--glow-2:rgba(8,145,178,.13);
+    --search-bg:rgba(17,23,48,.94);--search-ink:#e9ebf6;
+    --mark:rgba(250,204,21,.32);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#090d1a;--surface:#111730;--surface-2:#0d1328;--surface-3:#1a2243;
+  --ink:#e9ebf6;--ink-2:#a6acc6;--ink-3:#8088a6;
+  --line:#222a4b;--line-2:#2f3862;
+  --accent:#818cf8;--accent-2:#a78bfa;--accent-soft:#1e2452;--accent-ink:#c7cbff;
+  --bar-soft:rgba(129,140,248,.15);
+  --st-free:#8a94ab;--st-none:#5c6582;
+  --series-1:#338ced;--grid:#232a47;--axis:#3a4368;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25);
+  --shadow-lg:0 24px 60px rgba(0,0,0,.5);
+  --glow-1:rgba(124,58,237,.16);--glow-2:rgba(8,145,178,.13);
+  --search-bg:rgba(17,23,48,.94);--search-ink:#e9ebf6;
+  --mark:rgba(250,204,21,.32);
+  color-scheme:dark;
+}
+
+/* =========================================================
+   Base
+   ========================================================= */
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:var(--font);font-size:14px;line-height:1.45;color:var(--ink);background:var(--bg);min-height:100vh;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(900px 500px at -5% 40%,var(--glow-1),transparent 70%),radial-gradient(800px 600px at 105% 75%,var(--glow-2),transparent 70%)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.i.sm{width:15px;height:15px}.i.xs{width:13px;height:13px}.i.lg{width:22px;height:22px}
+.mono{font-family:var(--mono);font-size:12.5px;letter-spacing:-.01em}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--ink-3)}
+.sr-only{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+mark{background:var(--mark);color:inherit;border-radius:3px;padding:0 1px}
+[hidden]{display:none!important}
+
+/* boutons */
+.btn{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:12px;font-weight:600;font-size:13.5px;white-space:nowrap;transition:background .15s,transform .15s,box-shadow .15s,border-color .15s}
+.btn:active{transform:translateY(1px)}
+.btn.primary{color:#fff;background:var(--g-brand);box-shadow:0 6px 18px rgba(79,70,229,.30)}
+.btn.primary:hover{box-shadow:0 10px 26px rgba(79,70,229,.42)}
+.btn.ghost{background:var(--surface);border:1px solid var(--line);color:var(--ink)}
+.btn.ghost:hover{border-color:var(--line-2);background:var(--surface-2)}
+.btn.glass{color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.btn.glass:hover{background:rgba(255,255,255,.2)}
+.icon-btn{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:12px;color:var(--ink-2);transition:background .15s,color .15s}
+.icon-btn:hover{background:var(--surface-3);color:var(--ink)}
+.icon-btn.glass{color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22)}
+.icon-btn.glass:hover{background:rgba(255,255,255,.22)}
+.link{color:var(--accent);font-weight:600;font-size:12.5px}
+.link:hover{text-decoration:underline}
+.badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--g-brand);color:#fff;font-size:11.5px;font-weight:700}
+
+/* =========================================================
+   En-tête dégradé
+   ========================================================= */
+.hero{position:relative;color:#fff;background:var(--g-hero);padding:18px clamp(14px,2.6vw,40px) 86px}
+.hero-fx{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.hero>.wrap{position:relative;z-index:30}
+.hero-fx::before{content:"";position:absolute;inset:0;opacity:.35;
+  background-image:radial-gradient(rgba(255,255,255,.35) 1px,transparent 1.2px);background-size:22px 22px;
+  -webkit-mask-image:linear-gradient(180deg,#000 0%,transparent 85%);mask-image:linear-gradient(180deg,#000 0%,transparent 85%)}
+.orb{position:absolute;border-radius:50%;filter:blur(60px);opacity:.55;animation:float 22s ease-in-out infinite alternate}
+.orb.o1{width:360px;height:360px;left:-80px;top:40px;background:#a855f7}
+.orb.o2{width:300px;height:300px;right:8%;top:-120px;background:#06b6d4;animation-duration:26s}
+.orb.o3{width:260px;height:260px;left:45%;bottom:-170px;background:#14b8a6;animation-duration:30s}
+@keyframes float{0%{transform:translate(0,0) scale(1)}50%{transform:translate(40px,-20px) scale(1.08)}100%{transform:translate(-30px,25px) scale(.95)}}
+.wrap{max-width:1520px;margin:0 auto}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:flex;align-items:center;gap:14px;min-width:0}
+.logo{width:46px;height:46px;flex:none;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,#a78bfa,#38bdf8);box-shadow:0 10px 28px rgba(56,189,248,.35),inset 0 1px 0 rgba(255,255,255,.45)}
+.logo .i{width:24px;height:24px;stroke-width:2.2}
+.brand h1{margin:0;font-size:23px;line-height:1.15;font-weight:800;letter-spacing:-.02em;background:linear-gradient(90deg,#fff 0%,#ddd6fe 50%,#a5f3fc 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.meta-line{margin:3px 0 0;font-size:13px;color:rgba(255,255,255,.75);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta-line b{color:#fff;font-weight:600}
+.top-actions{display:flex;gap:8px;align-items:center}
+.search-wrap{margin-top:26px}
+.search{position:relative;display:flex;align-items:center;gap:10px;height:58px;padding:0 10px 0 18px;border-radius:18px;background:var(--search-bg);color:var(--search-ink);border:2px solid transparent;box-shadow:0 20px 50px rgba(10,6,50,.35);transition:box-shadow .2s}
+.search:focus-within{background:linear-gradient(var(--search-bg),var(--search-bg)) padding-box,linear-gradient(90deg,#a855f7,#6366f1,#06b6d4) border-box;box-shadow:0 20px 60px rgba(99,102,241,.45)}
+.search>.i{color:var(--accent);width:22px;height:22px}
+.search input{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;font-size:16.5px;color:var(--search-ink)}
+.search input::placeholder{color:var(--ink-3)}
+.search input::-webkit-search-cancel-button{display:none}
+.kbd{font:600 11.5px var(--mono);padding:3px 7px;border-radius:7px;border:1px solid var(--line-2);color:var(--ink-3);background:var(--surface-2)}
+.search .icon-btn{width:34px;height:34px}
+.presets{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.preset{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 13px;border-radius:999px;font-size:13px;font-weight:600;color:#fff;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.20);backdrop-filter:blur(8px);transition:background .15s}
+.preset:hover{background:rgba(255,255,255,.2)}
+.preset.on{background:#fff;color:#312e81;border-color:#fff}
+.preset .i{width:15px;height:15px}
+
+/* suggestions */
+.suggest{position:absolute;left:-2px;right:-2px;top:calc(100% + 10px);z-index:60;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-lg);padding:8px;max-height:min(460px,70vh);overflow:auto}
+.sg-h{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);padding:8px 10px 4px}
+.sg{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:10px;text-align:left}
+.sg .ic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none;background:var(--accent-soft);color:var(--accent)}
+.sg .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sg .f{font-size:12px;color:var(--ink-3)}
+.sg .n{font-size:12px;font-weight:700;color:var(--ink-2);background:var(--surface-3);border-radius:999px;padding:1px 8px}
+.sg[aria-selected="true"],.sg:hover{background:var(--surface-3)}
+.sg-tip{font-size:12.5px;color:var(--ink-2);padding:8px 10px 4px;border-top:1px solid var(--line);margin-top:6px}
+.sg-tip code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:1px 6px;border-radius:6px;color:var(--ink)}
+
+/* =========================================================
+   Contenu principal
+   ========================================================= */
+.main{position:relative;max-width:1520px;margin:-56px auto 0;padding:0 clamp(12px,2.6vw,40px) 56px}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+.kpi{position:relative;overflow:hidden;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px 14px;box-shadow:var(--shadow);transition:transform .18s,box-shadow .18s,border-color .18s}
+.kpi:hover{transform:translateY(-3px);box-shadow:var(--shadow-lg)}
+.kpi.on{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent),var(--shadow-lg)}
+.kpi-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.kpi .lbl{font-size:13px;font-weight:650;color:var(--ink-2)}
+.kpi .ic{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;color:#fff;background:var(--kg);box-shadow:0 6px 16px color-mix(in srgb,var(--kc) 35%,transparent)}
+.kpi .val{font-size:32px;font-weight:750;letter-spacing:-.03em;line-height:1.1;margin-top:8px}
+.kpi .sub{font-size:12.5px;color:var(--ink-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi .share{height:6px;border-radius:999px;background:var(--surface-3);margin-top:12px;overflow:hidden}
+.kpi .share>span{display:block;height:100%;border-radius:999px;background:var(--kg);transition:width .5s cubic-bezier(.2,.8,.2,1)}
+.kpi.total{color:#fff;background:var(--g-brand);border-color:transparent}
+.kpi.total .lbl,.kpi.total .sub{color:rgba(255,255,255,.82)}
+.kpi.total .ic{background:rgba(255,255,255,.18);box-shadow:none}
+.kpi.total .share{background:rgba(255,255,255,.22)}
+.kpi.total .share>span{background:#fff}
+.kpi.total.on{box-shadow:0 0 0 3px rgba(129,140,248,.5),var(--shadow-lg)}
+
+.tabs{display:flex;align-items:center;gap:6px;margin:22px 0 14px;padding:5px;border-radius:14px;background:var(--surface);border:1px solid var(--line);width:max-content;max-width:100%;box-shadow:var(--shadow)}
+.tab{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 16px;border-radius:10px;font-weight:650;color:var(--ink-2)}
+.tab:hover{color:var(--ink);background:var(--surface-2)}
+.tab[aria-selected="true"]{color:#fff;background:var(--g-brand);box-shadow:0 6px 16px rgba(79,70,229,.3)}
+.tab .cnt{font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--surface-3);color:var(--ink-2)}
+.tab[aria-selected="true"] .cnt{background:rgba(255,255,255,.22);color:#fff}
+
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;align-items:start}
+
+/* barre latérale de filtres */
+.sidebar{position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:6px 0 14px;scrollbar-width:thin}
+.side-head{position:sticky;top:-6px;z-index:2;display:flex;align-items:center;gap:8px;padding:12px 16px 10px;background:var(--surface);border-bottom:1px solid var(--line)}
+.side-head h2{margin:0;font-size:15px;flex:1;display:flex;align-items:center;gap:8px}
+.side-head h2 .i{color:var(--accent)}
+.facet{padding:10px 12px 4px;border-bottom:1px solid var(--line)}
+.facet:last-child{border-bottom:0}
+.fhead{display:flex;align-items:center;gap:8px;width:100%;padding:4px 4px 6px;font-size:12px;font-weight:750;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-2)}
+.fhead .i{transition:transform .2s;color:var(--ink-3)}
+.facet.closed .fhead .i{transform:rotate(-90deg)}
+.facet.closed .fbody{display:none}
+.fhead .fsel{margin-left:auto;text-transform:none;letter-spacing:0}
+.fsearch{width:100%;height:32px;margin:2px 0 6px;padding:0 10px;border-radius:9px;border:1px solid var(--line);background:var(--surface-2);outline:0;font-size:13px}
+.fsearch:focus{border-color:var(--accent)}
+.opt{position:relative;display:flex;align-items:center;gap:9px;width:100%;padding:6px 8px;border-radius:9px;text-align:left;font-size:13.5px;isolation:isolate}
+.opt:hover{background:var(--surface-2)}
+.opt .obar{position:absolute;left:0;top:3px;bottom:3px;z-index:-1;border-radius:8px;background:var(--bar-soft);transition:width .35s}
+.opt .box{width:17px;height:17px;flex:none;border-radius:5px;border:1.6px solid var(--line-2);display:grid;place-items:center;background:var(--surface);transition:all .15s}
+.opt .box .i{width:12px;height:12px;stroke-width:3;color:#fff;opacity:0}
+.opt.on .box{background:var(--g-brand);border-color:transparent}
+.opt.on .box .i{opacity:1}
+.opt .olbl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.opt.on .olbl{font-weight:650}
+.opt .ocnt{font-size:12px;font-weight:650;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.opt.zero{opacity:.5}
+.opt .sti{color:var(--c)}
+.more{margin:4px 8px 6px;font-size:12.5px}
+.dpresets{display:flex;flex-wrap:wrap;gap:6px;margin:2px 4px 8px}
+.dp{height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--line);font-size:12.5px;font-weight:600;color:var(--ink-2);background:var(--surface)}
+.dp:hover{border-color:var(--line-2);color:var(--ink)}
+.dp.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
+.drange{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 4px 8px}
+.drange label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--ink-3);font-weight:600}
+.drange input{height:32px;padding:0 6px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);font-size:12.5px;min-width:0;outline:0}
+.drange input:focus{border-color:var(--accent)}
+
+/* puces de filtres actifs */
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+/* barre « Dernières connexions » */
+.recent-bar{position:relative;overflow:hidden;display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;margin-bottom:12px;padding:10px 12px 10px 16px;border-radius:var(--r);background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow)}
+.recent-bar::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:linear-gradient(180deg,#34d399,#4f46e5,#0891b2)}
+.rb-title{display:flex;align-items:center;gap:10px;min-width:0}
+.rb-title .ic{width:36px;height:36px;flex:none;border-radius:11px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#34d399,#0891b2);box-shadow:0 6px 16px rgba(8,145,178,.3)}
+.rb-title b{display:block;font-size:14.5px}
+.rb-title small{display:block;font-size:12px;color:var(--ink-3)}
+.rb-chips{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.rc{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 5px 0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2);font-size:13px;font-weight:600;color:var(--ink-2);white-space:nowrap;transition:background .15s,color .15s,border-color .15s,box-shadow .15s}
+.rc:hover{border-color:var(--line-2);color:var(--ink)}
+.rc .n{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 7px;border-radius:999px;background:var(--surface-3);color:var(--ink-2);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.rc.on{color:#fff;background:var(--g-brand);border-color:transparent;box-shadow:0 6px 16px rgba(79,70,229,.3)}
+.rc.on .n{background:rgba(255,255,255,.22);color:#fff}
+.rc.zero:not(.on){opacity:.55}
+.dev-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;margin-bottom:12px}
+.dh-l{font-size:12px;font-weight:750;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-2);margin-right:2px}
+.dh-note{font-size:12.5px;color:var(--ink-3);margin-left:auto}
+#panel-devices .dev{max-width:250px}
+.rc .i{width:15px;height:15px}
+.apps{display:flex;flex-wrap:wrap;gap:4px;max-width:250px}
+.app-pill.sm{font-size:11.5px;padding:2px 7px}
+.live{display:inline-block;width:8px;height:8px;flex:none;border-radius:50%;background:var(--st-good);animation:pulse 1.8s ease-out infinite;vertical-align:middle}
+.when .live,.lic .live{margin-right:6px}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(10,172,35,.55)}100%{box-shadow:0 0 0 7px rgba(10,172,35,0)}}
+.chips:empty{display:none}
+.chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 4px 0 11px;border-radius:999px;font-size:12.5px;font-weight:600;background:var(--accent-soft);color:var(--accent-ink);border:1px solid color-mix(in srgb,var(--accent) 25%,transparent)}
+.chip .k{opacity:.75;font-weight:500}
+.chip button{display:grid;place-items:center;width:22px;height:22px;border-radius:50%}
+.chip button:hover{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+
+/* barre d'outils */
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.count{font-size:14px;color:var(--ink-2);margin-right:auto}
+.count b{font-size:20px;color:var(--ink);font-weight:750;letter-spacing:-.02em}
+.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sel{position:relative;display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 10px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2)}
+.sel select{border:0;outline:0;background:transparent;font-weight:600;font-size:13px;color:var(--ink);cursor:pointer;padding-right:2px}
+.sel select option{background:var(--surface);color:var(--ink)}
+.seg-ctl{display:inline-flex;padding:3px;border-radius:12px;background:var(--surface);border:1px solid var(--line)}
+.seg-ctl button{display:inline-grid;place-items:center;width:34px;height:30px;border-radius:9px;color:var(--ink-3)}
+.seg-ctl button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
+.dd{position:relative}
+.dd>summary{list-style:none}
+.dd>summary::-webkit-details-marker{display:none}
+.dd-menu{position:absolute;right:0;top:calc(100% + 8px);z-index:40;min-width:240px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-lg);padding:6px}
+.dd-item{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border-radius:9px;text-align:left;font-size:13.5px}
+.dd-item:hover{background:var(--surface-2)}
+.dd-item small{display:block;color:var(--ink-3);font-size:12px}
+.dd-item .ic{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);flex:none}
+.dd-check{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:9px;font-size:13.5px;cursor:pointer}
+.dd-check:hover{background:var(--surface-2)}
+.dd-check input{accent-color:var(--accent);width:16px;height:16px}
+
+/* tableau */
+.tbl-wrap{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:auto;max-height:calc(100vh - 40px);scrollbar-width:thin}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px}
+thead th{position:sticky;top:0;z-index:3;background:var(--surface-2);border-bottom:1px solid var(--line);text-align:left;font-size:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--ink-2);padding:0;white-space:nowrap}
+thead th button{display:flex;align-items:center;gap:6px;width:100%;padding:12px 9px;text-transform:inherit;letter-spacing:inherit;font-weight:inherit}
+thead th button:hover{color:var(--ink)}
+thead th .i{opacity:0;transition:opacity .15s,transform .15s}
+thead th[aria-sort] .i{opacity:1;color:var(--accent)}
+thead th[aria-sort="descending"] .i{transform:rotate(180deg)}
+tbody td{padding:10px 9px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr.row{cursor:pointer;transition:background .12s}
+tbody tr.row:hover,tbody tr.row:focus-visible{background:var(--surface-2);outline:0}
+tbody tr.row td:first-child{box-shadow:inset 3px 0 0 transparent;transition:box-shadow .15s}
+tbody tr.row:hover td:first-child,tbody tr.row:focus-visible td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+tbody tr.row.cur{background:var(--accent-soft)}
+tr.grp td{position:sticky;top:41px;z-index:2;background:var(--surface);padding:0;border-bottom:1px solid var(--line)}
+.grp-btn{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;text-align:left}
+.grp-btn .i{transition:transform .2s;color:var(--ink-3)}
+.grp-btn[aria-expanded="false"] .i{transform:rotate(-90deg)}
+.grp-btn b{font-size:14px}
+.grp-btn .n{font-size:12px;font-weight:700;color:var(--ink-2);background:var(--surface-3);padding:1px 8px;border-radius:999px}
+.grp-btn .thin{flex:0 1 220px;margin-left:auto}
+.dev{display:flex;flex-direction:column;min-width:0}
+.dev{max-width:200px}
+.dev .mono{word-break:break-all}
+.dev small{color:var(--ink-3);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dev.who{max-width:125px}
+.dev.who span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app-pill{display:inline-block;font-weight:650;font-size:12.5px;padding:3px 9px;border-radius:8px;background:var(--surface-3)}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:7px;border:1px solid var(--line-2);color:var(--ink-2);white-space:nowrap}
+.when{display:flex;flex-direction:column;white-space:nowrap}
+.when span{font-weight:600}
+.when small{color:var(--ink-3);font-size:12px;font-variant-numeric:tabular-nums}
+.flags{display:inline-flex;gap:4px}
+.flag-ic{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:7px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)}
+.flag-ic .i{width:14px;height:14px}
+.load-more{display:flex;justify-content:center;padding:14px}
+
+/* badge de statut (icône + libellé : jamais la couleur seule) */
+.st{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px 0 7px;border-radius:999px;font-size:12px;font-weight:650;white-space:nowrap;color:var(--ink);background:color-mix(in srgb,var(--c) 15%,transparent);border:1px solid color-mix(in srgb,var(--c) 30%,transparent)}
+.st .i{width:14px;height:14px;color:var(--c);stroke-width:2.4}
+
+/* barre segmentée fine */
+.thin{display:flex;gap:2px;height:8px;border-radius:999px;overflow:hidden}
+.thin>span{background:var(--c);min-width:3px}
+
+/* cartes */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+.cards .grp-title{grid-column:1/-1;display:flex;align-items:center;gap:10px;margin-top:6px}
+.lic{position:relative;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;box-shadow:var(--shadow);cursor:pointer;transition:transform .15s,box-shadow .15s,border-color .15s;overflow:hidden}
+.lic::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c)}
+.lic:hover,.lic:focus-visible{transform:translateY(-2px);box-shadow:var(--shadow-lg);border-color:var(--line-2);outline:0}
+.lic-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.lic-app{font-weight:750;font-size:15px;margin-top:10px}
+.lic-dev{margin-top:2px;word-break:break-all}
+.lic-model{color:var(--ink-3);font-size:12.5px}
+.lic dl{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin:12px 0 0;padding-top:12px;border-top:1px dashed var(--line)}
+.lic dt{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3);font-weight:700}
+.lic dd{margin:1px 0 0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* états vides */
+.no-res{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:56px 20px;background:var(--surface);border:1px dashed var(--line-2);border-radius:var(--r)}
+.no-res .bubble{width:64px;height:64px;border-radius:20px;display:grid;place-items:center;color:#fff;background:var(--g-brand);box-shadow:0 14px 30px rgba(79,70,229,.35)}
+.no-res .bubble .i{width:30px;height:30px}
+.no-res h3{margin:6px 0 0;font-size:18px}
+.no-res p{margin:0;color:var(--ink-2);max-width:520px}
+
+.empty{max-width:760px;margin:0 auto}
+.dropzone{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;padding:48px 28px;border-radius:24px;background:var(--surface);border:2px dashed color-mix(in srgb,var(--accent) 45%,var(--line));box-shadow:var(--shadow-lg);cursor:pointer;transition:transform .2s,border-color .2s}
+.dropzone:hover{transform:translateY(-2px);border-color:var(--accent)}
+.dropzone .bubble{width:84px;height:84px;border-radius:26px;display:grid;place-items:center;color:#fff;background:var(--g-brand);box-shadow:0 18px 40px rgba(79,70,229,.4)}
+.dropzone .bubble .i{width:38px;height:38px}
+.dropzone h2{margin:6px 0 0;font-size:24px;letter-spacing:-.02em}
+.dropzone p{margin:0;color:var(--ink-2);max-width:520px}
+.privacy{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-3);margin-top:4px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px}
+.step{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:var(--shadow);font-size:13px;color:var(--ink-2)}
+.step b{display:block;color:var(--ink);margin-bottom:2px}
+
+/* =========================================================
+   Analyse
+   ========================================================= */
+.an-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:18px 20px}
+.card.full{grid-column:1/-1}
+.card h3{margin:0;font-size:15.5px;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.card h3 .i{color:var(--accent)}
+.card .csub{margin:3px 0 14px;font-size:12.5px;color:var(--ink-3)}
+.insights{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.insights li{display:flex;gap:12px;align-items:flex-start;padding:11px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)}
+.insights .ic{width:32px;height:32px;flex:none;border-radius:10px;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 15%,transparent)}
+.insights p{margin:0;color:var(--ink-2)}
+.insights b{color:var(--ink)}
+.segbar{display:flex;gap:2px;height:28px;margin-top:4px}
+.segbar .seg{position:relative;min-width:6px;border-radius:4px;background:var(--c);color:var(--fg,#fff);font-size:12px;font-weight:700;display:grid;place-items:center;overflow:hidden;transition:filter .15s,transform .15s}
+.segbar .seg:hover{filter:brightness(1.08) saturate(1.1);transform:translateY(-1px)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px;font-size:13px;color:var(--ink-2)}
+.legend .li{display:inline-flex;align-items:center;gap:6px;padding:3px 6px;border-radius:8px}
+.legend button.li:hover{background:var(--surface-2)}
+.legend .i{width:15px;height:15px;color:var(--c);stroke-width:2.4}
+.legend b{color:var(--ink);font-weight:650}
+.sr{display:grid;grid-template-columns:minmax(80px,150px) minmax(0,1fr) 44px;align-items:center;gap:10px;padding:5px 0}
+.sr-lbl{font-size:13px;font-weight:600;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink);padding:2px 4px;border-radius:6px}
+button.sr-lbl:hover{color:var(--accent);background:var(--surface-2)}
+.sr-track{height:16px;display:flex;align-items:center}
+.sr-bar{display:flex;gap:2px;height:16px;min-width:4px}
+.sr-bar>span{min-width:3px;background:var(--c);cursor:pointer;transition:filter .15s}
+.sr-bar>span:last-child{border-radius:0 4px 4px 0}
+.sr-bar>span:hover{filter:brightness(1.1) saturate(1.15)}
+.sr-val{font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.cc{display:grid;grid-template-columns:34px 1fr;gap:6px}
+.cc-y{position:relative;height:190px;font-size:11.5px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.cc-y span{position:absolute;right:0;transform:translateY(50%)}
+.cc-plot{position:relative;height:190px;display:flex;align-items:flex-end;gap:2px;border-bottom:1px solid var(--axis)}
+.cc-grid{position:absolute;left:0;right:0;height:1px;background:var(--grid)}
+.cc-col{position:relative;flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;border-radius:6px}
+.cc-col:hover{background:var(--surface-2)}
+.cc-bar{width:min(34px,64%);background:var(--series-1);border-radius:4px 4px 0 0;position:relative;transition:height .45s cubic-bezier(.2,.8,.2,1)}
+.cc-col:hover .cc-bar{filter:brightness(1.12)}
+.cc-lbl{position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);font-size:12px;font-weight:700;color:var(--ink);white-space:nowrap}
+.cc-x{grid-column:2;display:flex;gap:2px;font-size:11.5px;color:var(--ink-3)}
+.cc-x span{flex:1;text-align:center;font-variant-numeric:tabular-nums}
+.alerts{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+.alert{display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:14px;border:1px solid var(--line);background:var(--surface-2);position:relative;overflow:hidden}
+.alert::before{content:"";position:absolute;left:0;top:0;right:0;height:3px;background:var(--c)}
+.alert-top{display:flex;align-items:center;gap:10px}
+.alert-top .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 15%,transparent)}
+.alert-top b{font-size:14px;flex:1}
+.alert-top .n{font-size:22px;font-weight:750;letter-spacing:-.02em}
+.alert p{margin:0;font-size:12.5px;color:var(--ink-2)}
+.alert .sev{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3)}
+.alert .btn{align-self:flex-start;height:32px;font-size:12.5px}
+
+/* =========================================================
+   Panneau de détail
+   ========================================================= */
+.scrim{position:fixed;inset:0;z-index:80;background:rgba(8,10,30,.45);backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:opacity .25s}
+.scrim.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;bottom:0;z-index:90;width:min(540px,100vw);background:var(--surface);box-shadow:-24px 0 60px rgba(8,10,40,.3);transform:translateX(105%);transition:transform .32s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column}
+.drawer.on{transform:none}
+.dr-head{position:relative;color:#fff;background:var(--g-hero);padding:16px 20px 20px;overflow:hidden}
+.dr-bar{display:flex;align-items:center;gap:6px}
+.dr-bar .st{background:rgba(255,255,255,.92);color:#151829}
+.dr-pos{margin-left:auto;font-size:12.5px;color:rgba(255,255,255,.8);font-variant-numeric:tabular-nums}
+.dr-head h2{margin:14px 0 2px;font-size:24px;letter-spacing:-.02em}
+.dr-head .mono{font-size:13.5px;color:rgba(255,255,255,.9);word-break:break-all}
+.dr-head .sub{font-size:13px;color:rgba(255,255,255,.72);margin-top:2px}
+.dr-body{flex:1;overflow:auto;padding:18px 20px 28px;display:flex;flex-direction:column;gap:18px}
+.dr-sec h4{margin:0 0 10px;font-size:12px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+.big-age{display:flex;align-items:baseline;gap:10px;padding:14px 16px;border-radius:14px;background:color-mix(in srgb,var(--c) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--c) 30%,transparent)}
+.big-age .v{font-size:34px;font-weight:800;letter-spacing:-.03em;white-space:nowrap}
+.big-age .t small{display:block;color:var(--ink-3);font-size:12.5px}
+.big-age .t{color:var(--ink-2)}
+.tl{position:relative;margin:0;padding:0 0 0 22px;list-style:none}
+.tl::before{content:"";position:absolute;left:6px;top:6px;bottom:6px;width:2px;background:linear-gradient(var(--accent-2),var(--accent),#0891b2);border-radius:2px}
+.tl li{position:relative;padding:2px 0 14px}
+.tl li::before{content:"";position:absolute;left:-21px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--surface);border:3px solid var(--accent)}
+.tl li.ref::before{border-color:var(--ink-3)}
+.tl .d{font-weight:700}
+.tl .x{color:var(--ink-2);font-size:13px}
+.kv{display:grid;grid-template-columns:minmax(120px,40%) 1fr;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.kv>div{padding:9px 12px;border-bottom:1px solid var(--line);font-size:13px;min-width:0}
+.kv>div:nth-last-child(-n+2){border-bottom:0}
+.kv .k{color:var(--ink-3);background:var(--surface-2);font-weight:600}
+.kv .v{display:flex;align-items:center;gap:6px;word-break:break-all}
+.kv .v .icon-btn{width:26px;height:26px;border-radius:7px;margin-left:auto;flex:none}
+.flag-row{display:flex;gap:12px;padding:11px 12px;border-radius:12px;background:color-mix(in srgb,var(--c) 8%,var(--surface));border:1px solid color-mix(in srgb,var(--c) 28%,transparent);margin-bottom:8px}
+.flag-row .i{color:var(--c);margin-top:1px}
+.flag-row p{margin:2px 0 0;font-size:12.5px;color:var(--ink-2)}
+.quick{display:flex;flex-wrap:wrap;gap:8px}
+.quick .btn{height:32px;font-size:12.5px}
+.sib{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;text-align:left}
+.sib:hover{background:var(--surface-2)}
+
+/* =========================================================
+   Divers : dépôt, info-bulle, toasts, dialogues
+   ========================================================= */
+.drop{position:fixed;inset:0;z-index:120;display:grid;place-items:center;background:rgba(30,27,75,.72);backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .2s}
+.drop.on{opacity:1}
+.drop>div{display:flex;flex-direction:column;align-items:center;gap:14px;padding:44px 60px;border-radius:28px;color:#fff;font-size:20px;font-weight:700;border:2px dashed rgba(255,255,255,.7);background:linear-gradient(135deg,rgba(124,58,237,.55),rgba(8,145,178,.55))}
+.drop .i{width:44px;height:44px}
+.tip{position:fixed;z-index:130;pointer-events:none;max-width:300px;padding:8px 11px;border-radius:10px;background:#151829;color:#fff;font-size:12.5px;line-height:1.4;box-shadow:0 12px 30px rgba(0,0,0,.3);opacity:0;transform:translateY(4px);transition:opacity .12s,transform .12s;white-space:pre-line}
+.tip.on{opacity:1;transform:none}
+:root[data-theme="dark"] .tip{background:#2a3360}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .tip{background:#2a3360}}
+.toasts{position:fixed;z-index:140;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;align-items:center;width:max-content;max-width:calc(100vw - 24px)}
+.toast{display:flex;align-items:center;gap:10px;padding:11px 16px;border-radius:14px;background:#151829;color:#fff;font-size:13.5px;box-shadow:0 16px 40px rgba(0,0,0,.3);animation:tin .25s ease-out}
+.toast .i{color:#4ade80}
+:root[data-theme="dark"] .toast{background:#283158;border:1px solid rgba(255,255,255,.12)}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .toast{background:#283158;border:1px solid rgba(255,255,255,.12)}}
+.toast.err .i{color:#f87171}
+.toast.info .i{color:#93c5fd}
+@keyframes tin{from{opacity:0;transform:translateY(10px)}}
+dialog{border:0;padding:0;border-radius:22px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow-lg);width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 40px)}
+dialog::backdrop{background:rgba(8,10,30,.5);backdrop-filter:blur(4px)}
+.dlg-head{display:flex;align-items:center;gap:12px;padding:18px 22px;color:#fff;background:var(--g-hero)}
+.dlg-head h2{margin:0;font-size:18px;flex:1}
+.dlg-body{padding:6px 22px 22px;overflow:auto;max-height:calc(100vh - 140px)}
+.dlg-body section{padding:16px 0;border-bottom:1px solid var(--line)}
+.dlg-body section:last-child{border-bottom:0}
+.dlg-body h3{margin:0 0 4px;font-size:14.5px}
+.hint{margin:0 0 10px;font-size:12.5px;color:var(--ink-3)}
+.thr{display:grid;gap:8px}
+.thr label{display:flex;align-items:center;gap:10px;font-size:13.5px}
+.thr input{width:78px;height:34px;padding:0 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);text-align:right;font-variant-numeric:tabular-nums}
+.radio{display:flex;align-items:flex-start;gap:10px;padding:8px 0;font-size:13.5px;cursor:pointer}
+.radio input{accent-color:var(--accent);margin-top:3px}
+.map-tbl{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px}
+.map-tbl td{padding:6px 8px;border-bottom:1px solid var(--line)}
+.map-tbl td:first-child{color:var(--ink-3);width:42%}
+.row-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.help-grid{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;align-items:baseline;font-size:13.5px}
+.help-grid code{font-family:var(--mono);font-size:12.5px;padding:3px 8px;border-radius:7px;background:var(--surface-3);white-space:nowrap}
+.help-grid span{color:var(--ink-2)}
+.only-narrow{display:none!important}
+.side-close{display:none}
+
+/* =========================================================
+   Adaptation écran
+   ========================================================= */
+@media (max-width:1180px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.kpi.total{grid-column:span 1}}
+@media (max-width:980px){
+  .layout{grid-template-columns:minmax(0,1fr)}
+  .only-narrow{display:inline-flex!important}
+  .side-close{display:inline-grid}
+  .sidebar{position:fixed;z-index:95;top:0;left:0;bottom:0;width:min(340px,92vw);max-height:none;border-radius:0 20px 20px 0;transform:translateX(-105%);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+  body.side-open .sidebar{transform:none}
+  .an-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:720px){
+  .hero{padding-bottom:78px}
+  .brand h1{font-size:19px}
+  .meta-line{font-size:12px;white-space:normal}
+  .top-actions .btn span{display:none}
+  .top-actions .btn{padding:0 11px}
+  .search{height:52px}
+  .search input{font-size:16px}
+  .search .kbd{display:none}
+  .presets{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-14px;padding-right:14px}
+  .preset{flex:none}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .kpi.total{grid-column:1/-1}
+  .kpi{padding:13px 14px 12px}
+  .kpi .val{font-size:26px}
+  .kpi .sub{white-space:normal}
+  .m-hide{display:none}
+  .tabs{width:100%}
+  .tab{flex:1;justify-content:center;padding:0 10px}
+  .steps{grid-template-columns:1fr}
+  .count b{font-size:18px}
+  .tools .sel span.lbl{display:none}
+  .rb-chips{flex-wrap:nowrap;overflow-x:auto;margin:0 -12px 0 0;padding-right:12px;width:calc(100% + 12px);scrollbar-width:none}
+  .rc{flex:none}
+  .dh-note{margin-left:0;width:100%}
+  .dh-l{display:none}
+  .seg-ctl{display:none}
+  .sr{grid-template-columns:minmax(70px,110px) minmax(0,1fr) 36px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+@media print{
+  .hero,.tabs,.sidebar,.toolbar .tools,.chips button,.load-more,.drawer,.scrim{display:none!important}
+  .main{margin:0;padding:0}.layout{display:block}
+  .tbl-wrap{max-height:none;overflow:visible;box-shadow:none}
+  thead th{position:static}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20.5 20.5 16 16"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 13.5A8.5 8.5 0 1 1 10.5 3.5a6.6 6.6 0 0 0 10 10z"/></symbol>
+  <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3.5 5h17l-6.5 7.5V19l-4-2v-4.5z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16.2 9.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 4.2 2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4M12 17h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5h.01"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.6M12 17h.01"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="4.5" y="11" width="15" height="10" rx="2.2"/><path d="M8 11V7.5a4 4 0 0 1 7.6-1.7"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="11" width="15" height="10" rx="2.2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></symbol>
+  <symbol id="i-device" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18h3M9.5 7h5M9.5 10.5h5"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.6 4.2-5.5 7.5-5.5s6.1 1.9 7.5 5.5"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16v4"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 15h18M9.5 9.5V20"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v9A1.5 1.5 0 0 0 5 15.5h3.5"/></symbol>
+  <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11 3.5 12.7 8.3 17.5 10l-4.8 1.7L11 16.5l-1.7-4.8L4.5 10l4.8-1.7z"/><path d="M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 20.5h18M6.5 17V11M11 17V6M15.5 17v-4M20 17V8.5"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11.5M9 12h11.5M9 18h11.5M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5M8.5 13h7M8.5 16.5h5"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.7 6.7a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.4"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 6.5h16M9 6.5V4.5h6v2M6.5 6.5l1 13.5h9l1-13.5"/></symbol>
+  <symbol id="i-hash" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5M12 8v4.5l3 1.8"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12z"/></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9 4.5V3h6v1.5M9 11h6M9 15h4"/></symbol>
+</svg>
+
+<header class="hero">
+  <div class="hero-fx" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span></div>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true"><svg class="i"><use href="#i-device"/></svg></div>
+        <div style="min-width:0">
+          <h1>Licences PDA</h1>
+          <p class="meta-line" id="meta-line">Explorateur du parc de terminaux mobiles</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="btn glass" data-act="import" title="Importer un export Excel ou CSV"><svg class="i"><use href="#i-upload"/></svg><span>Importer</span></button>
+        <button class="icon-btn glass" data-act="theme" id="theme-btn" aria-label="Changer de thème"><svg class="i"><use href="#i-contrast"/></svg></button>
+        <button class="icon-btn glass" data-act="settings" aria-label="Réglages"><svg class="i"><use href="#i-sliders"/></svg></button>
+      </div>
+    </div>
+    <div class="search-wrap">
+      <div class="search" id="search-box">
+        <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Rechercher un appareil, une appli, un utilisateur, un code ECRD…"
+               role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list" aria-label="Recherche">
+        <span class="kbd" aria-hidden="true">/</span>
+        <button class="icon-btn" data-act="clear-q" id="clear-q" aria-label="Effacer la recherche" hidden><svg class="i"><use href="#i-x"/></svg></button>
+        <button class="icon-btn" data-act="help" aria-label="Astuces de recherche" title="Astuces de recherche"><svg class="i"><use href="#i-help"/></svg></button>
+        <div class="suggest" id="suggest" role="listbox" hidden></div>
+      </div>
+      <div class="presets" id="presets"></div>
+    </div>
+  </div>
+</header>
+
+<main class="main" id="main">
+  <section id="empty" class="empty" hidden>
+    <div class="dropzone" data-act="import" role="button" tabindex="0">
+      <div class="bubble"><svg class="i"><use href="#i-upload"/></svg></div>
+      <h2>Importez votre export des licences</h2>
+      <p>Glissez-déposez le fichier <b>Licenses_PDA.xlsx</b> ici, cliquez pour le choisir, ou collez (Ctrl+V) un tableau copié depuis Excel.</p>
+      <span class="btn primary"><svg class="i"><use href="#i-file"/></svg>Choisir un fichier</span>
+      <span class="privacy"><svg class="i sm"><use href="#i-lock"/></svg>Tout est traité dans votre navigateur : aucune donnée n'est envoyée sur Internet.</span>
+    </div>
+    <div class="steps">
+      <div class="step"><b>1. Importez</b>.xlsx, .csv ou copier-coller depuis Excel. Les colonnes sont reconnues automatiquement.</div>
+      <div class="step"><b>2. Cherchez</b>Recherche instantanée, suggestions et filtres combinables.</div>
+      <div class="step"><b>3. Agissez</b>Repérez les licences dormantes, libres ou en anomalie, puis exportez la sélection.</div>
+    </div>
+  </section>
+
+  <div id="app" hidden>
+    <section class="kpis" id="kpis" aria-label="Indicateurs"></section>
+
+    <div class="tabs" role="tablist" aria-label="Vues">
+      <button class="tab" role="tab" data-act="tab" data-tab="list" id="tab-list"><svg class="i sm"><use href="#i-list"/></svg>Licences <span class="cnt" id="tab-list-n">0</span></button>
+      <button class="tab" role="tab" data-act="tab" data-tab="devices" id="tab-devices"><svg class="i sm"><use href="#i-device"/></svg><span class="m-hide">Connexions</span> PDA <span class="cnt" id="tab-dev-n">0</span></button>
+      <button class="tab" role="tab" data-act="tab" data-tab="analysis" id="tab-analysis"><svg class="i sm"><use href="#i-chart"/></svg>Analyse<span class="m-hide">&amp; alertes</span> <span class="cnt" id="tab-an-n">0</span></button>
+    </div>
+
+    <div class="layout">
+      <aside class="sidebar" id="sidebar" aria-label="Filtres"></aside>
+      <section style="min-width:0">
+        <div class="recent-bar" id="recent-bar" hidden></div>
+        <div class="chips" id="chips"></div>
+        <div class="toolbar">
+          <button class="btn ghost only-narrow" data-act="toggle-sidebar"><svg class="i"><use href="#i-filter"/></svg>Filtres <span class="badge" id="filter-badge" hidden></span></button>
+          <div class="count" id="count"></div>
+          <div class="tools" id="list-tools">
+            <label class="sel" title="Regrouper"><svg class="i sm"><use href="#i-layers"/></svg><span class="sr-only">Regrouper par</span>
+              <select id="groupby">
+                <option value="">Sans regroupement</option>
+                <option value="period">Par période de connexion</option>
+                <option value="status">Par activité</option>
+                <option value="app">Par application</option>
+                <option value="brand">Par marque</option>
+                <option value="model">Par modèle</option>
+                <option value="assignedBy">Par utilisateur ayant attribué</option>
+                <option value="host">Par poste d'attribution</option>
+              </select>
+            </label>
+            <div class="seg-ctl" role="group" aria-label="Affichage">
+              <button data-act="view" data-v="table" aria-label="Tableau" title="Tableau"><svg class="i"><use href="#i-table"/></svg></button>
+              <button data-act="view" data-v="cards" aria-label="Cartes" title="Cartes"><svg class="i"><use href="#i-grid"/></svg></button>
+            </div>
+            <details class="dd" id="dd-cols">
+              <summary class="btn ghost" title="Colonnes affichées"><svg class="i"><use href="#i-columns"/></svg><span class="lbl">Colonnes</span></summary>
+              <div class="dd-menu" id="cols-menu"></div>
+            </details>
+            <details class="dd" id="dd-export">
+              <summary class="btn primary"><svg class="i"><use href="#i-download"/></svg>Exporter</summary>
+              <div class="dd-menu" style="min-width:290px">
+                <button class="dd-item" data-act="export-xlsx"><span class="ic"><svg class="i"><use href="#i-table"/></svg></span><span>Excel (.xlsx)<small>Lignes filtrées, filtres auto, en-tête figé</small></span></button>
+                <button class="dd-item" data-act="export-csv"><span class="ic"><svg class="i"><use href="#i-file"/></svg></span><span>CSV (;)<small>Compatible Excel français</small></span></button>
+                <button class="dd-item" data-act="copy-tsv"><span class="ic"><svg class="i"><use href="#i-copy"/></svg></span><span>Copier<small>À coller dans Excel, Teams ou un e-mail</small></span></button>
+              </div>
+            </details>
+          </div>
+        </div>
+        <div id="panel-list"></div>
+        <div id="panel-devices" hidden></div>
+        <div id="panel-analysis" hidden></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<div class="scrim" id="scrim" data-act="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true" aria-label="Détail de la licence" tabindex="-1"></aside>
+<div class="drop" id="drop" aria-hidden="true"><div><svg class="i"><use href="#i-upload"/></svg>Déposez votre export Excel ou CSV</div></div>
+<div class="tip" id="tip" role="tooltip"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<dialog id="dlg-settings" aria-label="Réglages"></dialog>
+<dialog id="dlg-help" aria-label="Astuces de recherche"></dialog>
+<input type="file" id="file" accept=".xlsx,.xlsm,.csv,.tsv,.txt" hidden>
+<noscript><p style="padding:20px;text-align:center">Cet outil nécessite JavaScript.</p></noscript>
+
+<!-- Données intégrées (vide dans la version publiée : l'outil s'utilise en important l'export) -->
+<script id="donnees-integrees" type="application/octet-stream" data-name=""></script>
+
+<script>
+(() => {
+'use strict';
+
+/* =========================================================
+   Utilitaires
+   ========================================================= */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const ESC = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ESC[c]);
+const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const alnum = s => norm(s).replace(/[^a-z0-9]/g, '');
+const DAY = 86400000;
+const pad = n => String(n).padStart(2, '0');
+const fmtDate = d => d ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}` : '';
+const fmtDT = d => d ? `${fmtDate(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}` : '';
+const isoDay = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const localIso = d => `${isoDay(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+const nf = new Intl.NumberFormat('fr-FR');
+const fmtN = n => nf.format(n);
+const pct = (a, b) => b ? Math.round(a * 100 / b) : 0;
+const plural = (n, one, many) => `${fmtN(n)} ${n > 1 ? many : one}`;
+const ic = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const EMPTY = '∅';
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const collator = new Intl.Collator('fr', {numeric: true, sensitivity: 'base'});
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v, reviver); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v, replacer)); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch {} }
+};
+function replacer(k, v) { const raw = this[k]; return raw instanceof Date ? {$d: localIso(raw)} : v; }
+function reviver(k, v) { return v && typeof v === 'object' && typeof v.$d === 'string' && Object.keys(v).length === 1 ? new Date(v.$d) : v; }
+const K_DATA = 'licencesPDA.v1.data', K_PREFS = 'licencesPDA.v1.prefs', K_RECENT = 'licencesPDA.v1.recent';
+
+function relTime(d, ref) {
+  if (!d) return '—';
+  const ms = ref - d;
+  if (ms < 0) return fmtDate(d);
+  const min = ms / 60000;
+  if (min < 1) return "à l'instant";
+  if (min < 60) return `il y a ${Math.floor(min)} min`;
+  const h = min / 60;
+  if (h < 24) return `il y a ${Math.floor(h)} h`;
+  const days = Math.floor(ms / DAY);
+  if (days < 60) return `il y a ${days} j`;
+  const months = Math.floor(days / 30.44);
+  if (months < 24) return `il y a ${months} mois`;
+  const y = Math.floor(days / 365.25);
+  return `il y a ${y} ans`;
+}
+
+/* =========================================================
+   Modèle : colonnes connues de l'export, statuts, alertes
+   ========================================================= */
+const FIELDS = [
+  {key:'app',        label:'Application',          header:'Application', codes:['MBLI_APP'], re:/^(application|app|appli|logiciel)$/},
+  {key:'assignDate', label:'Affectée le',          header:"Date d'affectation au dispositif", codes:['MBLI_ASSIGNDATE'], re:/affectation|assign ?date|date d.attribution/, date:true},
+  {key:'lastLogin',  label:'Dernière connexion',   header:'Date et heure dernière connexion sur le dispositif', codes:['MDEV_LASTLOGINTIME'], re:/derniere connexion|last ?login/, date:true},
+  {key:'expiry',     label:'Échéance',             header:'Date échéance', codes:['MBLI_EXPIRYDATE'], re:/echeance|expir/, date:true},
+  {key:'lastOp',     label:'Dernier ECRD',         header:'Dernier ECRD qui a effectué la connexion sur le dispositif', codes:['MDEV_LASTLOGINARD'], re:/ecrd|\bard\b|operateur/},
+  {key:'device',     label:'Appareil',             header:'Dispositif qui utilise la licence', codes:['MBLI_MOBILEDEVICE'], re:/dispositif qui utilise|appareil|device|terminal/},
+  {key:'host',       label:"Poste d'attribution",  header:'Hostname utilisateur assignant', codes:['MBLI_ASSIGNHOSTNAME'], re:/hostname|poste/},
+  {key:'id',         label:'ID unique',            header:'ID Unique', codes:['MBLI_IDROW'], re:/id unique|idrow|^id$|identifiant/},
+  {key:'brand',      label:'Marque',               header:'Marque du dispositif', codes:['MDEV_MARCA'], re:/marque|brand|fabricant/},
+  {key:'model',      label:'Modèle',               header:'Modèle', codes:['MDEV_MODELLO'], re:/modele|model/},
+  {key:'type',       label:'TYPE',                 header:'TYPE', codes:['TIPO'], re:/^(type|tipo)$/},
+  {key:'licType',    label:'Type de licence',      header:'Type de licence', codes:['MBLI_TYPE'], re:/type de licence|licen[cs]e type/},
+  {key:'assignedBy', label:'Attribuée par',        header:'Utilisateur ayant attribué', codes:['MBLI_ASSIGNEDBY'], re:/ayant attribue|attribuee? par|assigned ?by|utilisateur/},
+];
+const FIELD = Object.fromEntries(FIELDS.map(f => [f.key, f]));
+const PATTERN_ORDER = ['licType','type','lastLogin','lastOp','device','assignDate','expiry','host','id','brand','model','assignedBy','app'];
+
+const STATUS = {
+  actif:      {label:'Actif',            color:'var(--st-good)',    fg:'#fff',    icon:'check-circle'},
+  surveiller: {label:'À surveiller',     color:'var(--st-warn)',    fg:'#0b0b0b', icon:'clock'},
+  inactif:    {label:'Inactif',          color:'var(--st-serious)', fg:'#0b0b0b', icon:'moon'},
+  dormant:    {label:'Dormant',          color:'var(--st-crit)',    fg:'#fff',    icon:'alert'},
+  jamais:     {label:'Jamais connecté',  color:'var(--st-none)',    fg:'#0b0b0b', icon:'help'},
+  libre:      {label:'Libre',            color:'var(--st-free)',    fg:'#fff',    icon:'unlock'},
+};
+const ST_ORDER = Object.keys(STATUS);
+const RECUP = ['inactif', 'dormant', 'jamais'];
+function statusDesc(k) {
+  const {t1, t2, t3} = state.settings;
+  return {
+    actif: `Dernière connexion il y a ${t1} j ou moins`,
+    surveiller: `Dernière connexion il y a ${t1 + 1} à ${t2} j`,
+    inactif: `Sans connexion depuis ${t2 + 1} à ${t3} j`,
+    dormant: `Sans connexion depuis plus de ${t3} j`,
+    jamais: "Appareil sans aucune connexion enregistrée",
+    libre: "Licence rattachée à aucun appareil",
+  }[k];
+}
+
+const SEV = {
+  critical: {label:'Critique',   color:'var(--st-crit)',    icon:'alert', rank:4},
+  serious:  {label:'Important',  color:'var(--st-serious)', icon:'alert', rank:3},
+  warning:  {label:'À vérifier', color:'var(--st-warn)',    icon:'alert', rank:2},
+  info:     {label:'Info',       color:'var(--accent)',     icon:'info',  rank:1},
+};
+const FLAGS = {
+  duplicateApp:      {label:"Doublon sur l'appareil", sev:'critical', help:"La même application possède plusieurs licences sur le même appareil : une licence est probablement consommée pour rien."},
+  expired:           {label:'Licence expirée', sev:'critical', help:"La date d'échéance est dépassée à la date de référence."},
+  noLoginSinceAssign:{label:"Aucune connexion depuis l'affectation", sev:'serious', help:"La dernière connexion de l'appareil est antérieure à la date d'affectation de la licence : elle a été (ré)affectée à un appareil qui ne s'est plus connecté depuis."},
+  expiring:          {label:'Expire sous 30 jours', sev:'warning', help:"La licence arrive à échéance dans les 30 jours qui suivent la date de référence."},
+  unreadable:        {label:'Valeur illisible', sev:'warning', help:"Des « ? » remplacent des caractères : l'export a perdu l'encodage (accents ou caractères spéciaux). Vérifiez la valeur dans le logiciel source."},
+  typeMismatch:      {label:'Types incohérents', sev:'warning', help:"Les colonnes « TYPE » et « Type de licence » ne concordent pas."},
+  multiLicense:      {label:"Plusieurs licences sur l'appareil", sev:'info', help:"L'appareil porte des licences de plusieurs applications. C'est souvent normal (modules complémentaires), mais à confirmer."},
+  sharedOperator:    {label:'ECRD vu sur plusieurs appareils', sev:'info', help:"Le même code ECRD est le dernier connecté sur plusieurs appareils : opérateur qui change d'appareil, appareil de secours ou terminal partagé."},
+};
+const FLAG_ORDER = Object.keys(FLAGS);
+
+const FACETS = [
+  {key:'status',     label:'Activité',               icon:'clock'},
+  {key:'flags',      label:"Points d'attention",     icon:'alert'},
+  {key:'app',        label:'Application',            icon:'tag'},
+  {key:'brand',      label:'Marque',                 icon:'device'},
+  {key:'model',      label:'Modèle',                 icon:'device'},
+  {key:'assignedBy', label:'Attribuée par',          icon:'user'},
+  {key:'host',       label:"Poste d'attribution",    icon:'monitor'},
+  {key:'licType',    label:'Type de licence',        icon:'lock'},
+  {key:'assignYear', label:"Année d'affectation",    icon:'calendar'},
+];
+const FACET = Object.fromEntries(FACETS.map(f => [f.key, f]));
+
+const COLS = [
+  {key:'status',     label:'Statut',              def:true},
+  {key:'app',        label:'Application',         def:true},
+  {key:'device',     label:'Appareil',            def:true},
+  {key:'lastLogin',  label:'Dernière connexion',  short:'Connexion', def:true},
+  {key:'lastOp',     label:'Dernier ECRD',        short:'ECRD', def:false},
+  {key:'assignDate', label:'Affectée le',         short:'Affectée', def:true},
+  {key:'assignedBy', label:'Attribuée par',       def:true},
+  {key:'licType',    label:'Type de licence',     def:false},
+  {key:'flags',      label:'Alertes',             def:true},
+  {key:'brand',      label:'Marque',              def:false},
+  {key:'model',      label:'Modèle',              def:false},
+  {key:'host',       label:"Poste d'attribution", def:false},
+  {key:'type',       label:'TYPE',                def:false},
+  {key:'expiry',     label:'Échéance',            def:false},
+  {key:'id',         label:'ID unique',           def:false},
+];
+
+const ALIASES = {
+  app:'app', application:'app', appli:'app', logiciel:'app',
+  marque:'brand', brand:'brand', fabricant:'brand',
+  modele:'model', model:'model',
+  par:'assignedBy', user:'assignedBy', utilisateur:'assignedBy', attribue:'assignedBy', attribuee:'assignedBy',
+  poste:'host', host:'host', hostname:'host', pc:'host',
+  ecrd:'lastOp', ard:'lastOp', operateur:'lastOp',
+  appareil:'device', device:'device', dispositif:'device', terminal:'device',
+  id:'id',
+  type:'licType', licence:'licType',
+  statut:'status', status:'status', etat:'status', activite:'status',
+  annee:'assignYear', an:'assignYear', year:'assignYear',
+  jours:'age', age:'age', inactif:'age',
+  alerte:'flag', alertes:'flag', flag:'flag', anomalie:'flag',
+};
+const FIELD_PREFIX = {app:'app', brand:'marque', model:'modele', assignedBy:'par', host:'poste', lastOp:'ecrd', device:'appareil', id:'id', licType:'type', status:'statut', assignYear:'annee'};
+const SUGGEST_FIELDS = ['app','brand','model','assignedBy','host','licType','lastOp','device'];
+const FIELD_ICON = {app:'tag', brand:'device', model:'device', assignedBy:'user', host:'monitor', licType:'lock', lastOp:'hash', device:'device', status:'clock', assignYear:'calendar', flags:'alert'};
+
+/* =========================================================
+   État
+   ========================================================= */
+const prefs = LS.get(K_PREFS, {});
+const state = {
+  data: null,
+  query: '',
+  facets: {},
+  dates: {lastLogin: {from:'', to:''}, assignDate: {from:'', to:''}},
+  recent: '',
+  sort: prefs.sort || {key:'lastLogin', dir:-1},
+  groupBy: prefs.groupBy || '',
+  view: prefs.view || 'auto',
+  tab: ['list', 'devices', 'analysis'].includes(prefs.tab) ? prefs.tab : 'list',
+  devTypes: new Set(prefs.devTypes || ['pda']),
+  devSort: prefs.devSort || {key:'lastLogin', dir:-1},
+  drawerDev: null,
+  limit: 250,
+  cols: new Set(prefs.cols || COLS.filter(c => c.def).map(c => c.key)),
+  collapsed: new Set(),
+  facetClosed: new Set(prefs.facetClosed || ['host','licType','assignYear']),
+  facetAll: new Set(),
+  facetSearch: {},
+  settings: Object.assign({t1:7, t2:90, t3:365, refMode:'file'}, prefs.settings || {}),
+  theme: prefs.theme || 'auto',
+  drawer: -1,
+};
+function savePrefs() {
+  LS.set(K_PREFS, {tab:state.tab, devTypes:[...state.devTypes], devSort:state.devSort, sort:state.sort, groupBy:state.groupBy, view:state.view, cols:[...state.cols], facetClosed:[...state.facetClosed], settings:state.settings, theme:state.theme});
+}
+
+let ROWS = [], REF = new Date(), FILE_REF = null, VALUES = {}, MAPPED = new Set();
+let TERMS = [], NEEDLES = [], BASE = [], FILTERED = [], SORTED = [], COUNTS = {}, KPIBASE = [], RECENT_COUNTS = {};
+let DEVICES = [], DEV_SORTED = [], DEV_TYPE_COUNTS = {}, RECENT_DEV_COUNTS = {}, DEV_INDEX = new Map();
+
+/* ---------- vue par appareil : une ligne par PDA (la dernière connexion est une donnée de l'appareil) ---------- */
+const DEVTYPE = {
+  pda: {label:'PDA', icon:'device', tip:"Terminaux mobiles : tout appareil qui n'est pas reconnu comme un PC"},
+  pc:  {label:'PC Windows', icon:'monitor', tip:"Marque « UWP » (application Windows) ou modèle de PC : HP ZBook, ProBook, ProDesk…"},
+};
+const PC_MODEL = /\b(hp|zbook|probook|prodesk|elitebook|elitedesk|latitude|optiplex|thinkpad|thinkcentre|surface|notebook|desktop|laptop)\b/;
+function deviceType(r) {
+  if (!r.device) return null;
+  return norm(r.brand) === 'uwp' || PC_MODEL.test(norm(r.model)) || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(r.device) ? 'pc' : 'pda';
+}
+function statusFor(device, age) {
+  const {t1, t2, t3} = state.settings;
+  if (!device) return 'libre';
+  if (age == null) return 'jamais';
+  return age <= t1 ? 'actif' : age <= t2 ? 'surveiller' : age <= t3 ? 'inactif' : 'dormant';
+}
+const activeDevTypes = () => state.devTypes.size ? state.devTypes : new Set(Object.keys(DEVTYPE));
+const devNoun = () => { const t = activeDevTypes(); return t.size > 1 ? 'appareils' : t.has('pc') ? 'PC' : 'PDA'; };
+function buildDevices(list) {
+  const m = new Map();
+  for (const r of list) {
+    if (!r.device) continue;
+    let d = m.get(r.device);
+    if (!d) { d = {device: r.device, rows: [], brand: r.brand, model: r.model, devType: r.devType, lastLogin: null, lastOp: null, lastAssign: null, assignedBy: null, host: null}; m.set(r.device, d); }
+    d.rows.push(r);
+    if (r.lastLogin && (!d.lastLogin || r.lastLogin > d.lastLogin)) { d.lastLogin = r.lastLogin; d.lastOp = r.lastOp; }
+    if (!d.lastOp && r.lastOp) d.lastOp = r.lastOp;
+    if (r.assignDate && (!d.lastAssign || r.assignDate > d.lastAssign)) { d.lastAssign = r.assignDate; d.assignedBy = r.assignedBy; d.host = r.host; }
+  }
+  let i = 0;
+  for (const d of m.values()) {
+    d._i = i++;
+    d.age = d.lastLogin ? Math.max(0, Math.floor((REF - d.lastLogin) / DAY)) : null;
+    d.status = statusFor(d.device, d.age);
+    d.apps = [...new Set(d.rows.map(r => r.app).filter(Boolean))].sort(collator.compare);
+    d.app = d.apps.join(' + ') || null;
+    d.flags = FLAG_ORDER.filter(k => d.rows.some(r => r.flags.includes(k)));
+    d.sev = d.flags.reduce((mx, k) => Math.max(mx, SEV[FLAGS[k].sev].rank), 0);
+    if (!d.assignedBy) { d.assignedBy = d.rows[0].assignedBy; d.host = d.rows[0].host; }
+  }
+  return [...m.values()];
+}
+
+/* ---------- fenêtres « Dernières connexions » (précision à la minute, relatives à la date de référence) ---------- */
+const RECENT = [
+  {id:'1h',    label:'Dernière heure', ms: 3600e3},
+  {id:'today', label:"Aujourd'hui"},
+  {id:'24h',   label:'24 heures',      ms: DAY},
+  {id:'7d',    label:'7 jours',        ms: 7 * DAY},
+  {id:'30d',   label:'30 jours',       ms: 30 * DAY},
+];
+const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const todayLabel = () => state.settings.refMode === 'today' ? "Aujourd'hui" : `Le ${fmtDate(REF).slice(0, 5)}`;
+const recentLabel = id => id === 'today' ? todayLabel() : (RECENT.find(w => w.id === id) || {}).label || '';
+function recentTest(id) {
+  const ref = +REF, sod = +startOfDay(REF), w = RECENT.find(x => x.id === id);
+  if (!w) return () => true;
+  if (id === 'today') return r => !!r.lastLogin && +r.lastLogin >= sod;
+  return r => !!r.lastLogin && ref - r.lastLogin <= w.ms;
+}
+const isLive = d => d && +REF - d <= 3600e3 && +REF - d >= 0;
+const liveDot = d => isLive(d) ? '<span class="live" title="Connexion dans la dernière heure"></span>' : '';
+/* regroupement par période de connexion (périodes disjointes, dans l'ordre chronologique) */
+const PERIOD_ORDER = ['p1h', 'ptoday', 'pyest', 'p7', 'p30', 'p90', 'pold', 'pnever', 'pnodev'];
+function periodLabel(k) {
+  const live = state.settings.refMode === 'today';
+  return {p1h:'Dernière heure', ptoday: live ? "Plus tôt aujourd'hui" : `Plus tôt le ${fmtDate(REF).slice(0, 5)}`, pyest: live ? 'Hier' : 'La veille',
+    p7:'Il y a 2 à 7 jours', p30:'Il y a 8 à 30 jours', p90:'Il y a 31 à 90 jours', pold:'Plus de 90 jours', pnever:'Jamais connecté', pnodev:'Sans appareil'}[k] || k;
+}
+function periodOf(r) {
+  if (!r.device) return 'pnodev';
+  if (!r.lastLogin) return 'pnever';
+  const d = REF - r.lastLogin, sod = startOfDay(REF);
+  if (d <= 3600e3) return 'p1h';
+  if (r.lastLogin >= sod) return 'ptoday';
+  if (r.lastLogin >= new Date(sod.getFullYear(), sod.getMonth(), sod.getDate() - 1)) return 'pyest';
+  return d <= 7 * DAY ? 'p7' : d <= 30 * DAY ? 'p30' : d <= 90 * DAY ? 'p90' : 'pold';
+}
+
+/* =========================================================
+   Lecture des fichiers : .xlsx (zip + XML), .csv / .tsv
+   ========================================================= */
+async function inflateRaw(data) {
+  if (typeof DecompressionStream === 'undefined') throw new Error("Navigateur trop ancien pour lire les .xlsx : utilisez une version récente de Chrome, Edge ou Firefox.");
+  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+function openZip(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 22 - 65535); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("Ce fichier n'est pas un classeur .xlsx valide.");
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const entries = new Map();
+  const dec = new TextDecoder();
+  for (let n = 0; n < count; n++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    const lho = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nlen)).replace(/\\/g, '/');
+    entries.set(name.toLowerCase(), {method, csize, lho});
+    p += 46 + nlen + elen + clen;
+  }
+  return {
+    async text(name) {
+      const e = entries.get(String(name).replace(/^\//, '').toLowerCase());
+      if (!e) return null;
+      const start = e.lho + 30 + dv.getUint16(e.lho + 26, true) + dv.getUint16(e.lho + 28, true);
+      const raw = u8.subarray(start, start + e.csize);
+      let out;
+      if (e.method === 0) out = raw;
+      else if (e.method === 8) out = await inflateRaw(raw);
+      else throw new Error('Compression non prise en charge dans ce fichier.');
+      return new TextDecoder('utf-8').decode(out);
+    }
+  };
+}
+const xml = s => new DOMParser().parseFromString(s, 'application/xml');
+const els = (node, name) => node ? [...node.getElementsByTagNameNS('*', name)] : [];
+const colIndex = ref => { let n = 0; for (const ch of ref.replace(/\d+$/, '').toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+const BUILTIN_DATE = new Set([14,15,16,17,18,19,20,21,22,27,28,29,30,31,32,33,34,35,36,45,46,47,50,51,52,53,54,55,56,57,58]);
+function isDateFormat(code) {
+  if (!code || /^general$/i.test(code.trim())) return false;
+  const c = code.replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(/\[(?!(h|hh|m|mm|s|ss)\])[^\]]*\]/gi, '');
+  return /[dmyhs]/i.test(c) && !/^[#0.,%\s]*$/.test(c);
+}
+function serialToDate(n, d1904) {
+  if (d1904) n += 1462;
+  const u = new Date(Math.round((n - 25569) * 86400) * 1000);
+  return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), u.getUTCHours(), u.getUTCMinutes(), u.getUTCSeconds());
+}
+function siText(si) {
+  const ts = els(si, 't').filter(t => !t.closest || !(t.parentNode && t.parentNode.localName === 'rPh'));
+  return ts.map(t => t.textContent).join('');
+}
+async function parseXlsx(buf) {
+  const zip = openZip(buf);
+  const wbXml = await zip.text('xl/workbook.xml');
+  if (!wbXml) throw new Error("Classeur illisible : workbook.xml introuvable.");
+  const wb = xml(wbXml);
+  const d1904 = els(wb, 'workbookPr').some(e => /^(1|true)$/i.test(e.getAttribute('date1904') || ''));
+  const rels = xml(await zip.text('xl/_rels/workbook.xml.rels') || '<Relationships/>');
+  const relMap = Object.fromEntries(els(rels, 'Relationship').map(r => [r.getAttribute('Id'), r.getAttribute('Target')]));
+  const sheets = els(wb, 'sheet').map(s => {
+    const rid = s.getAttribute('r:id') || s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+    let target = relMap[rid] || '';
+    target = target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, '');
+    return {name: s.getAttribute('name'), path: target, hidden: (s.getAttribute('state') || 'visible') !== 'visible'};
+  });
+  const sstXml = await zip.text('xl/sharedStrings.xml');
+  const sst = sstXml ? els(xml(sstXml), 'si').map(siText) : [];
+  const stylesXml = await zip.text('xl/styles.xml');
+  const dateStyles = new Set();
+  if (stylesXml) {
+    const st = xml(stylesXml);
+    const custom = Object.fromEntries(els(st, 'numFmt').map(n => [+n.getAttribute('numFmtId'), n.getAttribute('formatCode')]));
+    const cellXfs = els(st, 'cellXfs')[0];
+    if (cellXfs) [...cellXfs.children].filter(x => x.localName === 'xf').forEach((xf, i) => {
+      const id = +(xf.getAttribute('numFmtId') || 0);
+      if (BUILTIN_DATE.has(id) || isDateFormat(custom[id])) dateStyles.add(i);
+    });
+  }
+  const results = [];
+  for (const sh of sheets.filter(s => !s.hidden).concat(sheets.filter(s => s.hidden))) {
+    const sx = await zip.text(sh.path);
+    if (!sx) continue;
+    const doc = xml(sx);
+    const table = [];
+    let rIdx = 0;
+    for (const rowEl of els(doc, 'row')) {
+      const rAttr = rowEl.getAttribute('r');
+      rIdx = rAttr ? +rAttr - 1 : rIdx;
+      const row = [];
+      let col = 0;
+      for (const c of [...rowEl.children].filter(x => x.localName === 'c')) {
+        const ref = c.getAttribute('r');
+        if (ref) col = colIndex(ref);
+        const t = c.getAttribute('t');
+        const s = +(c.getAttribute('s') || 0);
+        const vEl = els(c, 'v')[0];
+        const vt = vEl ? vEl.textContent : null;
+        let v = null;
+        if (t === 's') v = vt == null ? null : (sst[+vt] ?? null);
+        else if (t === 'inlineStr') v = els(c, 'is')[0] ? siText(els(c, 'is')[0]) : null;
+        else if (t === 'str' || t === 'e') v = vt;
+        else if (t === 'b') v = vt === '1' ? 'VRAI' : 'FAUX';
+        else if (t === 'd') v = vt ? new Date(vt) : null;
+        else if (vt != null && vt !== '') { const num = +vt; v = dateStyles.has(s) && isFinite(num) ? serialToDate(num, d1904) : num; }
+        row[col] = v;
+        col++;
+      }
+      table[rIdx] = row;
+      rIdx++;
+    }
+    results.push({name: sh.name, table: tidy(table)});
+  }
+  if (!results.length) throw new Error('Aucune feuille lisible dans ce classeur.');
+  return results;
+}
+function tidy(table) {
+  const out = [];
+  const width = Math.max(0, ...table.map(r => (r ? r.length : 0)));
+  for (const r of table) {
+    if (!r) continue;
+    const row = Array.from({length: width}, (_, i) => (r[i] === undefined || r[i] === '' ? null : r[i]));
+    if (row.some(v => v != null)) out.push(row);
+  }
+  return out;
+}
+function parseDelimited(text) {
+  text = text.replace(/^﻿/, '');
+  const nl = text.indexOf('\n');
+  const first = nl >= 0 ? text.slice(0, nl) : text;
+  const delim = ['\t', ';', ','].map(d => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = [];
+  let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+      else cell += c;
+    } else if (c === '"' && cell === '') q = true;
+    else if (c === delim) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    } else cell += c;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return tidy(rows.map(r => r.map(v => (v.trim() === '' ? null : v.trim()))));
+}
+function parseDateStr(s) {
+  s = String(s).trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+  m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})(?:[ T]+(\d{1,2})[:h](\d{2})(?::(\d{2}))?)?$/);
+  if (m) { let y = +m[3]; if (y < 100) y += 2000; return new Date(y, +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)); }
+  return null;
+}
+
+/* ---------- reconnaissance des colonnes ---------- */
+const cellStr = v => v == null ? '' : (v instanceof Date ? fmtDT(v) : String(v)).trim();
+function isCodeRow(row) {
+  const vals = (row || []).filter(v => v != null && v !== '');
+  return vals.length >= 2 && vals.every(v => typeof v === 'string' && /^[A-Z][A-Z0-9_]*$/.test(v)) && vals.filter(v => v.includes('_')).length >= vals.length / 2;
+}
+function mapColumns(headers, codes) {
+  const used = new Set(), map = {};
+  const take = (k, i) => { map[k] = i; used.add(i); };
+  for (const f of FIELDS) for (let i = 0; i < headers.length; i++) {
+    if (used.has(i) || f.key in map) continue;
+    const c = String((codes && codes[i]) || headers[i] || '').trim().toUpperCase();
+    if (f.codes.includes(c)) take(f.key, i);
+  }
+  for (const f of FIELDS) for (let i = 0; i < headers.length; i++) {
+    if (used.has(i) || f.key in map) continue;
+    if (norm(headers[i]).trim() === norm(f.header)) take(f.key, i);
+  }
+  for (const k of PATTERN_ORDER) for (let i = 0; i < headers.length; i++) {
+    if (used.has(i) || k in map) continue;
+    if (FIELD[k].re.test(norm(headers[i]).replace(/\s+/g, ' ').trim())) take(k, i);
+  }
+  const extras = [];
+  headers.forEach((h, i) => { if (!used.has(i)) extras.push({idx: i, label: h || (codes && codes[i]) || `Colonne ${i + 1}`}); });
+  return {map, extras};
+}
+function detectHeader(table) {
+  let best = {i: 0, score: -1, codes: null};
+  for (let i = 0; i < Math.min(10, table.length); i++) {
+    const headers = (table[i] || []).map(cellStr);
+    const codes = isCodeRow(table[i + 1]) ? table[i + 1].map(cellStr) : null;
+    const score = Object.keys(mapColumns(headers, codes).map).length;
+    if (score > best.score) best = {i, score, codes};
+  }
+  return {
+    headers: (table[best.i] || []).map(cellStr),
+    codes: best.codes,
+    data: table.slice(best.i + (best.codes ? 2 : 1)),
+    score: best.score
+  };
+}
+
+/* ---------- import ---------- */
+async function handleFile(file) {
+  if (!file) return;
+  const name = file.name || 'fichier';
+  try {
+    if (/\.xls$/i.test(name)) throw new Error("Le format .xls (Excel 97-2003) n'est pas pris en charge : ouvrez-le dans Excel puis « Enregistrer sous » .xlsx.");
+    const buf = await file.arrayBuffer();
+    await loadBuffer(buf, name, {persist: true});
+  } catch (err) {
+    console.warn(err);
+    toast(err.message || "Import impossible.", 'err', 7000);
+  }
+}
+async function loadBuffer(buf, name, opts = {}) {
+  const u8 = new Uint8Array(buf);
+  let table, sheetName = '';
+  if (u8[0] === 0x50 && u8[1] === 0x4b) {
+    const sheets = await parseXlsx(buf);
+    let best = null;
+    for (const s of sheets) {
+      const h = detectHeader(s.table);
+      if (!best || h.score > best.h.score) best = {s, h};
+    }
+    table = best.s.table; sheetName = best.s.name;
+  } else {
+    let text = new TextDecoder('utf-8').decode(u8);
+    if (text.includes('�')) text = new TextDecoder('windows-1252').decode(u8);
+    table = parseDelimited(text);
+  }
+  ingestTable(table, {fileName: name, sheetName, ...opts});
+}
+function ingestTable(table, meta) {
+  const h = detectHeader(table);
+  if (h.score < 2) throw new Error("Colonnes non reconnues : ce fichier ne ressemble pas à un export des licences PDA (Application, Dispositif, Dernière connexion…).");
+  const payload = {
+    fileName: meta.fileName, sheetName: meta.sheetName || '',
+    importedAt: meta.importedAt || new Date(), source: meta.source || 'import',
+    headers: h.headers, codes: h.codes, data: h.data
+  };
+  if (meta.persist) {
+    const ok = LS.set(K_DATA, payload);
+    if (!ok) toast("Fichier trop volumineux pour être mémorisé : il reste affiché jusqu'à la fermeture de la page.", 'info', 6000);
+  }
+  setData(payload, {hash: meta.hash});
+  if (!meta.silent) toast(`${plural(ROWS.length, 'licence importée', 'licences importées')} depuis ${payload.fileName}${payload.sheetName ? ' (' + payload.sheetName + ')' : ''}`);
+}
+function setData(payload, opts = {}) {
+  const {map, extras} = mapColumns(payload.headers, payload.codes);
+  MAPPED = new Set(Object.keys(map));
+  const rows = [];
+  payload.data.forEach((arr, i) => {
+    const r = {_i: rows.length, _src: i};
+    for (const f of FIELDS) {
+      let v = map[f.key] == null ? null : arr[map[f.key]];
+      if (v === '' || v === undefined) v = null;
+      if (f.date) {
+        if (v != null && !(v instanceof Date)) v = typeof v === 'number' && v > 20000 && v < 80000 ? serialToDate(v) : parseDateStr(v);
+        if (v instanceof Date && isNaN(v)) v = null;
+      } else if (v != null) {
+        v = v instanceof Date ? fmtDT(v) : String(v).trim();
+        if (v === '') v = null;
+      }
+      r[f.key] = v;
+    }
+    r._extra = extras.map(e => arr[e.idx] ?? null);
+    if (FIELDS.some(f => r[f.key] != null) || r._extra.some(v => v != null)) rows.push(r);
+  });
+  rows.forEach((r, i) => r._i = i);
+  state.data = {...payload, map, extras};
+  ROWS = rows;
+  let mx = 0;
+  for (const r of rows) for (const k of ['assignDate', 'lastLogin']) if (r[k] && +r[k] > mx) mx = +r[k];
+  FILE_REF = mx ? new Date(mx) : new Date();
+  state.facets = {}; state.query = ''; state.dates = {lastLogin:{from:'',to:''}, assignDate:{from:'',to:''}};
+  state.drawer = -1; state.drawerDev = null; state.limit = 250; state.collapsed.clear();
+  $('#q').value = '';
+  derive();
+  update({hash: opts.hash});
+}
+
+/* =========================================================
+   Dérivation : âge, statut, alertes, index de recherche
+   ========================================================= */
+function derive() {
+  const {t1, t2, t3} = state.settings;
+  REF = state.settings.refMode === 'today' ? new Date() : FILE_REF || new Date();
+  const byDevice = new Map(), byOp = new Map();
+  for (const r of ROWS) {
+    if (r.device) { const a = byDevice.get(r.device) || []; a.push(r); byDevice.set(r.device, a); }
+    if (r.lastOp && r.device) { const s = byOp.get(r.lastOp) || new Set(); s.add(r.device); byOp.set(r.lastOp, s); }
+  }
+  VALUES = {};
+  for (const k of SUGGEST_FIELDS) VALUES[k] = new Map();
+  for (const r of ROWS) {
+    r.age = r.lastLogin ? Math.max(0, Math.floor((REF - r.lastLogin) / DAY)) : null;
+    r.status = statusFor(r.device, r.age);
+    r.devType = deviceType(r);
+    r.assignYear = r.assignDate ? r.assignDate.getFullYear() : null;
+    const f = [];
+    const same = r.device ? byDevice.get(r.device) : null;
+    if (same && same.filter(o => o.app === r.app).length > 1) f.push('duplicateApp');
+    if (r.expiry && r.expiry < REF) f.push('expired');
+    if (r.lastLogin && r.assignDate && r.lastLogin < r.assignDate) f.push('noLoginSinceAssign');
+    if (r.expiry && r.expiry >= REF && r.expiry - REF <= 30 * DAY) f.push('expiring');
+    const strVals = FIELDS.filter(x => !x.date).map(x => r[x.key]).concat(r._extra.filter(v => typeof v === 'string'));
+    const bad = v => typeof v === 'string' && /\?{2,}|�/.test(v);
+    if (strVals.some(bad)) f.push('unreadable');
+    if (r.type && r.licType && !bad(r.type) && !bad(r.licType) && norm(r.type) !== norm(r.licType)) f.push('typeMismatch');
+    if (same && same.length > 1 && !f.includes('duplicateApp')) f.push('multiLicense');
+    if (r.lastOp && byOp.get(r.lastOp) && byOp.get(r.lastOp).size > 1) f.push('sharedOperator');
+    r.flags = f;
+    r.sev = f.reduce((m, k) => Math.max(m, SEV[FLAGS[k].sev].rank), 0);
+    const parts = FIELDS.map(x => x.date ? (r[x.key] ? fmtDT(r[x.key]) : '') : (r[x.key] || ''));
+    parts.push(STATUS[r.status].label, ...f.map(k => FLAGS[k].label), ...r._extra.map(cellStr));
+    r._s = norm(parts.join(' · '));
+    r._a = parts.map(alnum).join('|');
+    for (const k of SUGGEST_FIELDS) if (r[k]) VALUES[k].set(r[k], (VALUES[k].get(r[k]) || 0) + 1);
+  }
+  DEV_INDEX = new Map(buildDevices(ROWS).map(d => [d.device, d]));
+}
+
+/* =========================================================
+   Recherche : syntaxe, correspondance, surlignage
+   ========================================================= */
+function parseQuery(q) {
+  const terms = [];
+  const re = /(-?)(?:([a-zA-ZÀ-ÿ_]+)(:|>=|<=|>|<|=))?(?:"([^"]*)"?|(\S+))/g;
+  let m;
+  while ((m = re.exec(q))) {
+    const neg = m[1] === '-';
+    const pref = m[2] ? ALIASES[norm(m[2])] : null;
+    let val = m[4] !== undefined ? m[4] : m[5];
+    let field = pref || null, op = pref ? m[3] : null;
+    if (m[2] && !pref) val = m[2] + m[3] + (val ?? '');
+    if (val == null) continue;
+    if (!field && !alnum(val) && m[4] === undefined) continue;
+    if (field === 'age' && op === ':') op = '>=';
+    terms.push({neg, field, op, val, n: norm(val).trim(), a: alnum(val), phrase: m[4] !== undefined});
+  }
+  return terms.filter(t => t.n !== '');
+}
+const cmp = (a, op, b) => op === '>' ? a > b : op === '<' ? a < b : op === '>=' ? a >= b : op === '<=' ? a <= b : a === b;
+function matchTerm(r, t) {
+  let ok;
+  if (!t.field) ok = r._s.includes(t.n) || (!t.phrase && t.a.length >= 3 && r._a.includes(t.a));
+  else if (t.field === 'age') { const v = parseFloat(t.n); ok = r.age != null && !isNaN(v) && cmp(r.age, t.op, v); }
+  else if (t.field === 'assignYear') { const v = parseInt(t.n, 10); ok = r.assignYear != null && cmp(r.assignYear, t.op === ':' ? '=' : t.op, v); }
+  else if (t.field === 'status') ok = norm(STATUS[r.status].label).includes(t.n) || r.status.startsWith(t.n);
+  else if (t.field === 'flag') ok = r.flags.some(k => norm(FLAGS[k].label).includes(t.n));
+  else {
+    const v = r[t.field];
+    if (v == null) ok = false;
+    else {
+      const s = v instanceof Date ? fmtDT(v) : v;
+      ok = t.op === '=' ? norm(s) === t.n : (norm(s).includes(t.n) || (t.a.length >= 2 && alnum(s).includes(t.a)));
+    }
+  }
+  return t.neg ? !ok : ok;
+}
+function hl(text) {
+  text = String(text ?? '');
+  if (!NEEDLES.length || !text) return esc(text);
+  let n = '';
+  for (let i = 0; i < text.length; i++) n += (norm(text[i]) || ' ')[0];
+  const ranges = [];
+  for (const nd of NEEDLES) { let i = 0; while ((i = n.indexOf(nd, i)) !== -1) { ranges.push([i, i + nd.length]); i += nd.length; } }
+  if (!ranges.length) return esc(text);
+  ranges.sort((a, b) => a[0] - b[0]);
+  const merged = [ranges[0]];
+  for (const r of ranges.slice(1)) { const l = merged[merged.length - 1]; if (r[0] <= l[1]) l[1] = Math.max(l[1], r[1]); else merged.push(r); }
+  let out = '', p = 0;
+  for (const [a, b] of merged) { out += esc(text.slice(p, a)) + '<mark>' + esc(text.slice(a, b)) + '</mark>'; p = b; }
+  return out + esc(text.slice(p));
+}
+
+/* =========================================================
+   Filtrage et facettes
+   ========================================================= */
+function fv(r, key) {
+  if (key === 'flags') return r.flags.length ? r.flags : [EMPTY];
+  const v = key === 'status' ? r.status : key === 'assignYear' ? r.assignYear : r[key];
+  return [v == null || v === '' ? EMPTY : String(v)];
+}
+function dateRanges() {
+  const out = {};
+  for (const k of ['lastLogin', 'assignDate']) {
+    const {from, to} = state.dates[k];
+    if (from || to) out[k] = {from: from ? new Date(from + 'T00:00:00') : null, to: to ? new Date(to + 'T23:59:59.999') : null};
+  }
+  return out;
+}
+function compute() {
+  TERMS = parseQuery(state.query);
+  NEEDLES = [...new Set(TERMS.filter(t => !t.neg && !['age', 'assignYear', 'status', 'flag'].includes(t.field)).map(t => t.n))];
+  const dr = dateRanges();
+  const drKeys = Object.keys(dr);
+  BASE = ROWS.filter(r => {
+    for (const t of TERMS) if (!matchTerm(r, t)) return false;
+    for (const k of drKeys) { const d = r[k], x = dr[k]; if (!d || (x.from && d < x.from) || (x.to && d > x.to)) return false; }
+    return true;
+  });
+  const active = FACETS.map(f => f.key).filter(k => state.facets[k] && state.facets[k].size);
+  const rt = state.recent ? recentTest(state.recent) : null;
+  const pass = (r, except) => {
+    if (rt && except !== 'recent' && !rt(r)) return false;
+    for (const k of active) { if (k === except) continue; const s = state.facets[k]; if (!fv(r, k).some(v => s.has(v))) return false; }
+    return true;
+  };
+  FILTERED = BASE.filter(r => pass(r, null));
+  COUNTS = {};
+  for (const f of FACETS) {
+    const m = new Map();
+    for (const r of BASE) { if (!pass(r, f.key)) continue; for (const v of fv(r, f.key)) m.set(v, (m.get(v) || 0) + 1); }
+    COUNTS[f.key] = m;
+  }
+  KPIBASE = BASE.filter(r => pass(r, 'status'));
+  const rb = BASE.filter(r => pass(r, 'recent'));
+  RECENT_COUNTS = {'': rb.length};
+  for (const w of RECENT) { const t = recentTest(w.id); RECENT_COUNTS[w.id] = rb.filter(t).length; }
+  SORTED = sortRows(FILTERED);
+  const types = activeDevTypes();
+  const devAll = buildDevices(FILTERED);
+  DEV_TYPE_COUNTS = {pda: 0, pc: 0};
+  for (const d of devAll) DEV_TYPE_COUNTS[d.devType]++;
+  DEVICES = devAll.filter(d => types.has(d.devType));
+  DEV_SORTED = sortBy(DEVICES, state.devSort, DEV_SORTERS);
+  const devRb = buildDevices(rb).filter(d => types.has(d.devType));
+  RECENT_DEV_COUNTS = {'': devRb.length};
+  for (const w of RECENT) { const t = recentTest(w.id); RECENT_DEV_COUNTS[w.id] = devRb.filter(t).length; }
+}
+const SORTERS = {
+  status: r => ST_ORDER.indexOf(r.status) * 1e6 + (r.age ?? 0),
+  flags: r => r.sev * 100 + r.flags.length,
+};
+const DEV_SORTERS = {
+  status: d => ST_ORDER.indexOf(d.status) * 1e6 + (d.age ?? 0),
+  apps: d => d.rows.length,
+  flags: d => d.sev * 100 + d.flags.length,
+};
+const sortRows = list => sortBy(list, state.sort, SORTERS);
+function sortBy(list, sort, sorters) {
+  const {key, dir} = sort;
+  const get = sorters[key] || (r => r[key]);
+  return [...list].sort((a, b) => {
+    const x = get(a), y = get(b);
+    const xn = x == null || x === '', yn = y == null || y === '';
+    if (xn || yn) return xn && yn ? a._i - b._i : xn ? 1 : -1;
+    let c = x instanceof Date ? x - y : typeof x === 'number' ? x - y : collator.compare(String(x), String(y));
+    return (c || a._i - b._i) * (c ? dir : 1);
+  });
+}
+const facetSet = k => (state.facets[k] ||= new Set());
+function setFacet(k, vals) { state.facets[k] = new Set(vals.map(String)); }
+function resetFilters() {
+  state.facets = {}; state.query = ''; $('#q').value = '';
+  state.dates = {lastLogin:{from:'',to:''}, assignDate:{from:'',to:''}};
+  state.recent = '';
+}
+const activeFilterCount = () => Object.values(state.facets).reduce((a, s) => a + s.size, 0) + (state.recent ? 1 : 0) +
+  Object.values(state.dates).filter(d => d.from || d.to).length + (state.query.trim() ? 1 : 0);
+function facetLabel(k, v) {
+  if (v === EMPTY) return k === 'flags' ? 'Aucune alerte' : 'Non renseigné';
+  if (k === 'status') return STATUS[v] ? STATUS[v].label : v;
+  if (k === 'flags') return FLAGS[v] ? FLAGS[v].label : v;
+  return v;
+}
+
+/* =========================================================
+   Préréglages (puces rapides de l'en-tête)
+   ========================================================= */
+const PRESETS = [
+  {id:'all',    label:'Tout voir',               icon:'layers',   apply(){ }},
+  {id:'recup',  label:'Licences à récupérer',    icon:'moon',     apply(){ setFacet('status', RECUP); }},
+  {id:'free',   label:'Licences libres',         icon:'unlock',   apply(){ setFacet('status', ['libre']); }},
+  {id:'alerts', label:"Points d'attention",      icon:'alert',    apply(){ setFacet('flags', FLAG_ORDER.filter(k => FLAGS[k].sev !== 'info')); }},
+  {id:'today',  label:'Connectées le jour J',    icon:'bolt',     apply(){ state.recent = 'today'; }},
+  {id:'recent', label:'Affectées ces 30 jours',  icon:'calendar', apply(){ state.dates.assignDate = {from: isoDay(new Date(+REF - 30 * DAY)), to:''}; }},
+];
+const filterSig = () => JSON.stringify([state.query.trim(), Object.entries(state.facets).filter(([, s]) => s.size).map(([k, s]) => [k, [...s].sort()]).sort(), state.dates, state.recent]);
+function presetSig(p) {
+  const saved = {f: state.facets, d: state.dates, q: state.query, r: state.recent};
+  state.facets = {}; state.dates = {lastLogin:{from:'',to:''}, assignDate:{from:'',to:''}}; state.query = ''; state.recent = '';
+  p.apply();
+  const sig = filterSig();
+  state.facets = saved.f; state.dates = saved.d; state.query = saved.q; state.recent = saved.r;
+  return sig;
+}
+function applyPreset(id) {
+  const p = PRESETS.find(x => x.id === id);
+  const wasOn = presetSig(p) === filterSig();
+  resetFilters();
+  if (!wasOn) p.apply();
+  if (state.recent) state.sort = {key: 'lastLogin', dir: -1};
+  state.limit = 250;
+  update();
+}
+
+/* =========================================================
+   Rendu
+   ========================================================= */
+const badge = st => `<span class="st" style="--c:${STATUS[st].color}">${ic(STATUS[st].icon)}${esc(STATUS[st].label)}</span>`;
+const dash = '<span class="muted">—</span>';
+function flagIcons(r) {
+  if (!r.flags.length) return dash;
+  const list = [...r.flags].sort((a, b) => SEV[FLAGS[b].sev].rank - SEV[FLAGS[a].sev].rank);
+  const tip = list.map(k => '• ' + FLAGS[k].label).join('\n');
+  return `<span class="flags" data-tip="${esc(tip)}" aria-label="${esc(list.map(k => FLAGS[k].label).join(', '))}">${list.slice(0, 2).map(k => { const s = SEV[FLAGS[k].sev]; return `<span class="flag-ic" style="--c:${s.color}">${ic(s.icon)}</span>`; }).join('')}${list.length > 2 ? `<span class="muted" style="font-size:12px;align-self:center">+${list.length - 2}</span>` : ''}</span>`;
+}
+function thinBar(counts, total) {
+  return `<span class="thin" aria-hidden="true">${ST_ORDER.filter(k => counts[k]).map(k => `<span style="flex:${counts[k]} 1 0;--c:${STATUS[k].color}"></span>`).join('')}</span>`;
+}
+function statusCounts(list) { const c = {}; for (const r of list) c[r.status] = (c[r.status] || 0) + 1; return c; }
+
+function update(opts = {}) {
+  const has = !!state.data;
+  $('#empty').hidden = has;
+  $('#app').hidden = !has;
+  $('#presets').hidden = !has;
+  $('#q').disabled = !has;
+  renderMeta();
+  if (!has) return;
+  compute();
+  renderKpis();
+  renderPresets();
+  renderSidebar();
+  renderRecent();
+  renderChips();
+  renderTabs();
+  renderToolbar();
+  if (state.tab === 'analysis') renderAnalysis(); else renderPanel();
+  if (state.drawer >= 0) renderDrawer();
+  if (state.drawerDev) renderDevDrawer();
+  if (opts.hash !== false) saveHash();
+  savePrefs();
+}
+
+function renderMeta() {
+  const el = $('#meta-line');
+  if (!state.data) { el.innerHTML = 'Explorateur du parc de terminaux mobiles · <b>aucune donnée chargée</b>'; return; }
+  const d = state.data;
+  el.innerHTML = `<span class="m-hide">${esc(d.fileName)} · </span><b>${fmtN(ROWS.length)}</b> licences · situation au <b>${fmtDT(REF)}</b>${state.settings.refMode === 'file' ? ' <span class="m-hide" title="Date de la connexion la plus récente trouvée dans le fichier" style="opacity:.8">(date de l\'export)</span>' : ''}`;
+}
+
+const KPIS = [
+  {id:'total',      label:'Licences',       icon:'layers',       statuses:null,         grad:'var(--g-brand)',                               kc:'#4f46e5'},
+  {id:'actif',      label:'Actives',        icon:'check-circle', statuses:['actif'],      grad:'linear-gradient(135deg,#34d399,#059669)', kc:'#059669'},
+  {id:'surveiller', label:'À surveiller',   icon:'clock',        statuses:['surveiller'], grad:'linear-gradient(135deg,#fcd34d,#f59e0b)', kc:'#f59e0b'},
+  {id:'recup',      label:'À récupérer',    icon:'moon',         statuses:RECUP,          grad:'linear-gradient(135deg,#fb7185,#e11d48)', kc:'#e11d48'},
+  {id:'libre',      label:'Libres',         icon:'unlock',       statuses:['libre'],      grad:'linear-gradient(135deg,#a5b4c8,#64748b)', kc:'#64748b'},
+];
+const kpiPrev = {};
+function renderKpis() {
+  const c = statusCounts(KPIBASE), total = KPIBASE.length;
+  const {t1, t2} = state.settings;
+  const sel = state.facets.status ? [...state.facets.status].sort().join() : '';
+  const html = KPIS.map(k => {
+    const n = k.statuses ? k.statuses.reduce((a, s) => a + (c[s] || 0), 0) : total;
+    const share = pct(n, total);
+    const sub = {
+      total: `${fmtN(total - (c.libre || 0))} sur un appareil · ${fmtN(new Set(KPIBASE.map(r => r.app)).size)} applis`,
+      actif: `connexion ≤ ${t1} j · ${share} %`,
+      surveiller: `${t1 + 1} à ${t2} j sans connexion · ${share} %`,
+      recup: `> ${t2} j sans connexion${c.jamais ? ' ou jamais' : ''} · ${share} %`,
+      libre: `sans appareil · ${share} %`,
+    }[k.id];
+    const on = k.statuses ? sel === [...k.statuses].sort().join() : false;
+    return `<button class="kpi ${k.id === 'total' ? 'total' : ''} ${on ? 'on' : ''}" data-act="kpi" data-id="${k.id}" style="--kg:${k.grad};--kc:${k.kc}" aria-pressed="${on}">
+      <div class="kpi-top"><span class="lbl">${k.label}</span><span class="ic">${ic(k.icon)}</span></div>
+      <div class="val" data-count="${n}">${fmtN(kpiPrev[k.id] ?? n)}</div>
+      <div class="sub">${sub}</div>
+      <div class="share"><span style="width:${k.id === 'total' ? (ROWS.length ? total * 100 / ROWS.length : 0) : share}%"></span></div>
+    </button>`;
+  }).join('');
+  $('#kpis').innerHTML = html;
+  $$('#kpis .val').forEach((el, i) => {
+    const id = KPIS[i].id, to = +el.dataset.count, from = kpiPrev[id] ?? 0;
+    kpiPrev[id] = to;
+    if (REDUCED || from === to) { el.textContent = fmtN(to); return; }
+    const t0 = performance.now(), dur = 520;
+    const step = t => { const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3); el.textContent = fmtN(Math.round(from + (to - from) * e)); if (p < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
+
+function renderPresets() {
+  const cur = filterSig();
+  $('#presets').innerHTML = PRESETS.map(p => {
+    const label = p.id === 'today' ? (state.settings.refMode === 'today' ? "Connectées aujourd'hui" : `Connectées le ${fmtDate(REF).slice(0, 5)}`) : p.label;
+    const on = presetSig(p) === cur;
+    return `<button class="preset ${on ? 'on' : ''}" data-act="preset" data-id="${p.id}" aria-pressed="${on}">${ic(p.icon)}${esc(label)}</button>`;
+  }).join('');
+}
+
+function renderTabs() {
+  for (const t of ['list', 'devices', 'analysis']) $('#tab-' + t).setAttribute('aria-selected', state.tab === t);
+  $('#tab-list-n').textContent = fmtN(FILTERED.length);
+  $('#tab-dev-n').textContent = fmtN(DEVICES.length);
+  $('#tab-devices').title = `${plural(DEVICES.length, 'appareil', 'appareils')} : dernière connexion de chaque ${devNoun() === 'appareils' ? 'appareil' : devNoun()}`;
+  $('#panel-devices').hidden = state.tab !== 'devices';
+  $('#dd-cols').hidden = state.tab === 'devices';
+  const nAlerts = FILTERED.filter(r => r.flags.some(k => FLAGS[k].sev !== 'info')).length;
+  $('#tab-an-n').textContent = fmtN(nAlerts);
+  $('#tab-an-n').title = `${nAlerts} licence(s) avec un point d'attention`;
+  $('#panel-list').hidden = state.tab !== 'list';
+  $('#panel-analysis').hidden = state.tab !== 'analysis';
+  $('#list-tools').style.visibility = state.tab === 'analysis' ? 'hidden' : '';
+}
+
+function renderSidebar() {
+  const sb = $('#sidebar');
+  const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fsearch : null;
+  const caret = focus ? document.activeElement.selectionStart : 0;
+  const scroll = sb.scrollTop;
+  let html = `<div class="side-head"><h2>${ic('filter')}Filtres</h2>${activeFilterCount() ? '<button class="link" data-act="clear-all">Tout effacer</button>' : ''}<button class="icon-btn side-close" data-act="toggle-sidebar" aria-label="Fermer les filtres">${ic('x')}</button></div>`;
+  for (const f of FACETS) {
+    if (f.key !== 'status' && f.key !== 'flags' && f.key !== 'assignYear' && !MAPPED.has(f.key)) continue;
+    const counts = COUNTS[f.key] || new Map();
+    const sel = state.facets[f.key] || new Set();
+    let entries = [...counts.entries()];
+    for (const v of sel) if (!counts.has(v)) entries.push([v, 0]);
+    if (!entries.length) continue;
+    if (f.key === 'status') entries.sort((a, b) => ST_ORDER.indexOf(a[0]) - ST_ORDER.indexOf(b[0]));
+    else if (f.key === 'flags') entries.sort((a, b) => (a[0] === EMPTY) - (b[0] === EMPTY) || SEV[FLAGS[b[0]]?.sev || 'info'].rank - SEV[FLAGS[a[0]]?.sev || 'info'].rank || b[1] - a[1]);
+    else if (f.key === 'assignYear') entries.sort((a, b) => (a[0] === EMPTY) - (b[0] === EMPTY) || b[0] - a[0]);
+    else entries.sort((a, b) => (a[0] === EMPTY) - (b[0] === EMPTY) || b[1] - a[1] || collator.compare(a[0], b[0]));
+    const fq = norm(state.facetSearch[f.key] || '');
+    const filtered = fq ? entries.filter(([v]) => norm(facetLabel(f.key, v)).includes(fq)) : entries;
+    const showAll = state.facetAll.has(f.key) || fq;
+    const LIM = 6;
+    const shown = showAll ? filtered : filtered.slice(0, LIM).concat(filtered.slice(LIM).filter(([v]) => sel.has(v)));
+    const max = Math.max(1, ...entries.map(e => e[1]));
+    const closed = state.facetClosed.has(f.key) && !sel.size;
+    html += `<div class="facet ${closed ? 'closed' : ''}">
+      <button class="fhead" data-act="facet-toggle" data-key="${f.key}" aria-expanded="${!closed}">${ic('chev', 'xs')}${esc(f.label)}${sel.size ? `<span class="badge fsel">${sel.size}</span>` : ''}</button>
+      <div class="fbody">
+      ${entries.length > 8 ? `<input class="fsearch" data-fsearch="${f.key}" placeholder="Filtrer ${esc(f.label.toLowerCase())}…" value="${esc(state.facetSearch[f.key] || '')}" aria-label="Filtrer les valeurs de ${esc(f.label)}">` : ''}
+      ${shown.map(([v, n]) => {
+        const on = sel.has(v);
+        const label = facetLabel(f.key, v);
+        let pre = '';
+        if (f.key === 'status' && STATUS[v]) pre = `<span class="sti" style="--c:${STATUS[v].color}">${ic(STATUS[v].icon, 'sm')}</span>`;
+        if (f.key === 'flags' && FLAGS[v]) { const s = SEV[FLAGS[v].sev]; pre = `<span class="sti" style="--c:${s.color}">${ic(s.icon, 'sm')}</span>`; }
+        const tip = f.key === 'status' && STATUS[v] ? statusDesc(v) : f.key === 'flags' && FLAGS[v] ? FLAGS[v].help : label;
+        return `<button class="opt ${on ? 'on' : ''} ${n ? '' : 'zero'}" data-act="facet" data-key="${f.key}" data-val="${esc(v)}" aria-pressed="${on}" data-tip="${esc(tip)}">
+          <span class="obar" style="width:${n * 100 / max}%"></span><span class="box">${ic('check')}</span>${pre}<span class="olbl">${esc(label)}</span><span class="ocnt">${fmtN(n)}</span></button>`;
+      }).join('')}
+      ${!fq && filtered.length > LIM ? `<button class="link more" data-act="facet-all" data-key="${f.key}">${state.facetAll.has(f.key) ? 'Réduire' : `Voir tout (${filtered.length})`}</button>` : ''}
+      ${fq && !filtered.length ? '<div class="muted" style="padding:4px 8px 8px;font-size:12.5px">Aucune valeur</div>' : ''}
+      </div></div>`;
+  }
+  const dateBlock = (k, label, presets) => {
+    if (!MAPPED.has(k)) return '';
+    const d = state.dates[k];
+    const cur = JSON.stringify(d);
+    return `<div class="facet"><div class="fhead">${ic('calendar', 'xs')}${label}</div>
+      ${presets.length ? `<div class="dpresets">${presets.map(p => { const v = datePreset(k, p.id); return `<button class="dp ${JSON.stringify(v) === cur ? 'on' : ''}" data-act="date-preset" data-field="${k}" data-p="${p.id}">${p.label}</button>`; }).join('')}</div>` : ''}
+      <div class="drange"><label>Du<input type="date" data-date="${k}.from" value="${d.from}"></label><label>Au<input type="date" data-date="${k}.to" value="${d.to}"></label></div></div>`;
+  };
+  html += dateBlock('lastLogin', 'Dernière connexion (plage)', []);
+  html += dateBlock('assignDate', "Date d'affectation", [{id:'d30', label:'≤ 30 j'}, {id:'d365', label:'≤ 1 an'}, {id:'o365', label:'> 1 an'}]);
+  sb.innerHTML = html;
+  sb.scrollTop = scroll;
+  if (focus) { const el = sb.querySelector(`[data-fsearch="${focus}"]`); if (el) { el.focus(); el.setSelectionRange(caret, caret); } }
+}
+function datePreset(field, id) {
+  const back = n => isoDay(new Date(+REF - n * DAY));
+  switch (id) {
+    case 'd1': return {from: isoDay(REF), to: isoDay(REF)};
+    case 'd7': return {from: back(7), to: ''};
+    case 'd30': return {from: back(30), to: ''};
+    case 'd365': return {from: back(365), to: ''};
+    case 'o90': return {from: '', to: back(91)};
+    case 'o365': return {from: '', to: back(366)};
+  }
+  return {from: '', to: ''};
+}
+
+function renderRecent() {
+  const el = $('#recent-bar');
+  if (!MAPPED.has('lastLogin')) { el.hidden = true; return; }
+  el.hidden = false;
+  const items = [{id: '', label: 'Toutes'}].concat(RECENT.map(w => ({id: w.id, label: recentLabel(w.id)})));
+  el.innerHTML = `<div class="rb-title"><span class="ic">${ic('bolt')}</span><div><b>Dernières connexions${state.tab === 'devices' ? (devNoun() === 'appareils' ? ' des appareils' : devNoun() === 'PC' ? ' des PC' : ' des PDA') : ''}</b><small>${state.settings.refMode === 'file' ? `par rapport au ${fmtDT(REF)} (date de l'export)` : `par rapport à maintenant (${fmtDT(REF)})`}</small></div></div>
+    <div class="rb-chips" role="group" aria-label="Filtrer par dernière connexion">${items.map(it => {
+      const on = state.recent === it.id, n = (state.tab === 'devices' ? RECENT_DEV_COUNTS : RECENT_COUNTS)[it.id] || 0;
+      const span = {'1h': 'la dernière heure', '24h': 'les 24 heures', '7d': 'les 7 jours', '30d': 'les 30 jours'}[it.id];
+      const tip = it.id === '' ? 'Toutes les licences, quelle que soit la dernière connexion' : it.id === 'today' ? `Appareils connectés depuis le ${fmtDate(REF)} à 00:00` : `Appareils connectés dans ${span} avant le ${fmtDT(REF)}`;
+      return `<button class="rc ${on ? 'on' : ''} ${n ? '' : 'zero'}" data-act="recent" data-id="${it.id}" aria-pressed="${on}" data-tip="${esc(tip)}">${it.id === '1h' ? '<span class="live" aria-hidden="true"></span>' : ''}${esc(it.label)}<span class="n">${fmtN(n)}</span></button>`;
+    }).join('')}</div>`;
+}
+
+function renderChips() {
+  const chips = [];
+  for (const f of FACETS) {
+    const s = state.facets[f.key];
+    if (!s) continue;
+    for (const v of s) chips.push(`<span class="chip"><span class="k">${esc(f.label)} :</span>${esc(facetLabel(f.key, v))}<button data-act="chip-x" data-type="facet" data-key="${f.key}" data-val="${esc(v)}" aria-label="Retirer ce filtre">${ic('x', 'xs')}</button></span>`);
+  }
+  for (const k of ['lastLogin', 'assignDate']) {
+    const d = state.dates[k];
+    if (!d.from && !d.to) continue;
+    const lbl = d.from && d.to ? (d.from === d.to ? `le ${fmtDate(new Date(d.from + 'T00:00'))}` : `du ${fmtDate(new Date(d.from + 'T00:00'))} au ${fmtDate(new Date(d.to + 'T00:00'))}`) : d.from ? `depuis le ${fmtDate(new Date(d.from + 'T00:00'))}` : `jusqu'au ${fmtDate(new Date(d.to + 'T00:00'))}`;
+    chips.push(`<span class="chip"><span class="k">${FIELD[k].label} :</span>${lbl}<button data-act="chip-x" data-type="date" data-key="${k}" aria-label="Retirer ce filtre">${ic('x', 'xs')}</button></span>`);
+  }
+  if (state.recent) chips.unshift(`<span class="chip"><span class="k">Dernière connexion :</span>${esc(recentLabel(state.recent).toLowerCase())}<button data-act="chip-x" data-type="recent" aria-label="Retirer ce filtre">${ic('x', 'xs')}</button></span>`);
+  if (chips.length > 1) chips.push('<button class="link" data-act="clear-all">Tout effacer</button>');
+  $('#chips').innerHTML = chips.join('');
+  const n = activeFilterCount();
+  const b = $('#filter-badge');
+  b.hidden = !n; b.textContent = n;
+  $('#clear-q').hidden = !state.query;
+}
+
+const effectiveView = () => state.view === 'auto' ? (innerWidth < 720 ? 'cards' : 'table') : (innerWidth < 720 ? 'cards' : state.view);
+function renderToolbar() {
+  if (state.tab === 'devices') {
+    const types = activeDevTypes(), noun = devNoun();
+    const total = [...DEV_INDEX.values()].filter(d => types.has(d.devType)).length, n = DEVICES.length;
+    $('#count').innerHTML = n === total ? `<b>${fmtN(n)}</b> ${noun}` : `<b>${fmtN(n)}</b> sur ${fmtN(total)} ${noun}`;
+  } else {
+    const total = ROWS.length, n = FILTERED.length;
+    $('#count').innerHTML = n === total ? `<b>${fmtN(n)}</b> licences` : `<b>${fmtN(n)}</b> sur ${fmtN(total)} licences`;
+  }
+  $('#groupby').value = state.groupBy;
+  const v = effectiveView();
+  $$('.seg-ctl button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+  $('#cols-menu').innerHTML = `<div class="sg-h">Colonnes du tableau</div>` + COLS.filter(c => c.key === 'status' || c.key === 'flags' || MAPPED.has(c.key)).map(c =>
+    `<label class="dd-check"><input type="checkbox" data-col="${c.key}" ${state.cols.has(c.key) ? 'checked' : ''}>${esc(c.label)}</label>`).join('') +
+    `<div style="padding:6px 10px 4px"><button class="link" data-act="cols-reset">Rétablir par défaut</button></div>`;
+}
+
+function cell(c, r) {
+  switch (c) {
+    case 'status': return badge(r.status);
+    case 'app': return r.app ? `<span class="app-pill">${hl(r.app).replace(/_/g, '_<wbr>')}</span>` : dash;
+    case 'device': return r.device ? `<div class="dev"><span class="mono">${hl(r.device)}</span><small>${hl([r.brand, r.model].filter(Boolean).join(' · '))}</small></div>` : '<span class="muted">Aucun appareil</span>';
+    case 'lastLogin': return r.lastLogin ? `<div class="when"><span>${liveDot(r.lastLogin)}${relTime(r.lastLogin, REF)}</span><small>${fmtDT(r.lastLogin)}</small>${r.lastOp && !state.cols.has('lastOp') ? `<small>ECRD <span class="mono">${hl(r.lastOp)}</span></small>` : ''}</div>` : dash;
+    case 'assignDate': return r.assignDate ? `<div class="when"><span class="num">${fmtDate(r.assignDate)}</span><small>${relTime(r.assignDate, REF)}</small></div>` : dash;
+    case 'expiry': return r.expiry ? `<span class="num">${fmtDate(r.expiry)}</span>` : dash;
+    case 'lastOp': return r.lastOp ? `<span class="mono">${hl(r.lastOp)}</span>` : dash;
+    case 'assignedBy': return r.assignedBy || r.host ? `<div class="dev who" title="${esc([r.assignedBy, r.host].filter(Boolean).join(' · '))}"><span>${hl(r.assignedBy || '—')}</span><small>${hl(r.host || '')}</small></div>` : dash;
+    case 'licType': case 'type': return r[c] ? `<span class="tag">${hl(r[c])}</span>` : dash;
+    case 'flags': return flagIcons(r);
+    case 'id': return r.id ? `<span class="mono" style="font-size:11.5px">${hl(r.id)}</span>` : dash;
+    default: return r[c] ? hl(r[c]) : dash;
+  }
+}
+function groupsOf(list) {
+  const g = state.groupBy;
+  if (!g) return [{key: null, rows: list}];
+  const m = new Map();
+  for (const r of list) { const k = g === 'status' ? r.status : g === 'period' ? periodOf(r) : (r[g] ?? EMPTY); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }
+  const arr = [...m.entries()].map(([key, rows]) => ({key, rows}));
+  if (g === 'status') arr.sort((a, b) => ST_ORDER.indexOf(a.key) - ST_ORDER.indexOf(b.key));
+  else if (g === 'period') arr.sort((a, b) => PERIOD_ORDER.indexOf(a.key) - PERIOD_ORDER.indexOf(b.key));
+  else arr.sort((a, b) => (a.key === EMPTY) - (b.key === EMPTY) || b.rows.length - a.rows.length || collator.compare(String(a.key), String(b.key)));
+  return arr;
+}
+const groupLabel = k => state.groupBy === 'status' ? STATUS[k].label : state.groupBy === 'period' ? periodLabel(k) : k === EMPTY ? 'Non renseigné' : k;
+
+function renderList() {
+  const panel = $('#panel-list');
+  if (!SORTED.length) {
+    panel.innerHTML = `<div class="no-res"><div class="bubble">${ic('search')}</div><h3>Aucune licence ne correspond</h3>
+      <p>${TERMS.length ? 'Vérifiez l\'orthographe ou essayez un terme plus court. ' : ''}Retirez un filtre ou repartez de zéro.</p>
+      <button class="btn primary" data-act="clear-all">${ic('reset')}Réinitialiser les filtres</button></div>`;
+    return;
+  }
+  const view = effectiveView();
+  const cols = COLS.filter(c => state.cols.has(c.key) && (c.key === 'status' || c.key === 'flags' || MAPPED.has(c.key)));
+  const groups = groupsOf(SORTED);
+  let budget = state.limit, rendered = 0;
+  let html = '';
+  if (view === 'table') {
+    html += `<div class="tbl-wrap"><table><thead><tr>${cols.map(c => {
+      const s = state.sort.key === c.key ? (state.sort.dir > 0 ? 'ascending' : 'descending') : null;
+      return `<th ${s ? `aria-sort="${s}"` : ''} scope="col"><button data-act="sort" data-key="${c.key}" title="Trier par ${esc(c.label.toLowerCase())}">${esc(c.short || c.label)}${ic('up', 'xs')}</button></th>`;
+    }).join('')}</tr></thead><tbody>`;
+    for (const g of groups) {
+      if (g.key !== null) {
+        const collapsed = state.collapsed.has(String(g.key));
+        html += `<tr class="grp"><td colspan="${cols.length}"><button class="grp-btn" data-act="group-toggle" data-key="${esc(g.key)}" aria-expanded="${!collapsed}">${ic('chev', 'sm')}<b>${esc(groupLabel(g.key))}</b><span class="n">${fmtN(g.rows.length)}</span>${thinBar(statusCounts(g.rows), g.rows.length)}</button></td></tr>`;
+        if (collapsed) continue;
+      }
+      for (const r of g.rows) {
+        if (budget <= 0) break;
+        budget--; rendered++;
+        html += `<tr class="row ${state.drawer === r._i ? 'cur' : ''}" tabindex="0" data-act="row" data-i="${r._i}">${cols.map(c => `<td>${cell(c.key, r)}</td>`).join('')}</tr>`;
+      }
+    }
+    html += `</tbody></table></div>`;
+  } else {
+    html += `<div class="cards">`;
+    for (const g of groups) {
+      if (g.key !== null) {
+        const collapsed = state.collapsed.has(String(g.key));
+        html += `<div class="grp-title"><button class="grp-btn" data-act="group-toggle" data-key="${esc(g.key)}" aria-expanded="${!collapsed}" style="padding-left:2px">${ic('chev', 'sm')}<b>${esc(groupLabel(g.key))}</b><span class="n">${fmtN(g.rows.length)}</span>${thinBar(statusCounts(g.rows), g.rows.length)}</button></div>`;
+        if (collapsed) continue;
+      }
+      for (const r of g.rows) {
+        if (budget <= 0) break;
+        budget--; rendered++;
+        html += `<article class="lic" tabindex="0" data-act="row" data-i="${r._i}" style="--c:${STATUS[r.status].color}">
+          <div class="lic-top">${badge(r.status)}${r.flags.length ? flagIcons(r) : ''}</div>
+          <div class="lic-app">${hl(r.app || '—')}</div>
+          <div class="lic-dev mono">${r.device ? hl(r.device) : '<span class="muted">Aucun appareil</span>'}</div>
+          <div class="lic-model">${hl([r.brand, r.model].filter(Boolean).join(' · ')) || '&nbsp;'}</div>
+          <dl>
+            <div><dt>Dernière connexion</dt><dd>${r.lastLogin ? liveDot(r.lastLogin) + relTime(r.lastLogin, REF) : '—'}</dd></div>
+            <div><dt>Dernier ECRD</dt><dd class="mono">${hl(r.lastOp || '—')}</dd></div>
+            <div><dt>Affectée le</dt><dd>${r.assignDate ? fmtDate(r.assignDate) : '—'}</dd></div>
+            <div><dt>Par</dt><dd>${hl(r.assignedBy || '—')}</dd></div>
+          </dl></article>`;
+      }
+    }
+    html += `</div>`;
+  }
+  const totalVisible = groups.reduce((a, g) => a + (g.key !== null && state.collapsed.has(String(g.key)) ? 0 : g.rows.length), 0);
+  if (rendered < totalVisible) html += `<div class="load-more"><button class="btn ghost" data-act="more">${ic('chev')}Afficher ${fmtN(Math.min(250, totalVisible - rendered))} de plus (${fmtN(totalVisible - rendered)} restantes)</button></div>`;
+  panel.innerHTML = html;
+}
+
+/* =========================================================
+   Analyse
+   ========================================================= */
+function renderPanel() { if (state.tab === 'devices') renderDevices(); else if (state.tab === 'list') renderList(); }
+
+function devCell(c, d) {
+  switch (c) {
+    case 'status': return badge(d.status);
+    case 'device': return `<div class="dev"><span class="mono">${hl(d.device)}</span><small>${activeDevTypes().size > 1 ? `<b>${esc(DEVTYPE[d.devType].label)}</b> · ` : ''}${hl([d.brand, d.model].filter(Boolean).join(' · '))}</small></div>`;
+    case 'devType': return `<span class="tag">${esc(DEVTYPE[d.devType].label)}</span>`;
+    case 'lastLogin': return d.lastLogin ? `<div class="when"><span>${liveDot(d.lastLogin)}${relTime(d.lastLogin, REF)}</span><small>${fmtDT(d.lastLogin)}</small></div>` : '<span class="muted">Jamais</span>';
+    case 'lastOp': return d.lastOp ? `<span class="mono">${hl(d.lastOp)}</span>` : dash;
+    case 'apps': return `<div class="apps">${d.apps.map(a => `<span class="app-pill sm">${hl(a).replace(/_/g, '_<wbr>')}</span>`).join('')}${d.rows.length > d.apps.length ? `<span class="muted" style="font-size:12px">×${d.rows.length}</span>` : ''}</div>`;
+    case 'lastAssign': return d.lastAssign ? `<div class="when"><span class="num">${fmtDate(d.lastAssign)}</span><small>${hl(d.assignedBy || '')}</small></div>` : dash;
+    case 'flags': return flagIcons(d);
+  }
+  return dash;
+}
+function renderDevices() {
+  const panel = $('#panel-devices');
+  const types = activeDevTypes();
+  const head = `<div class="dev-head"><span class="dh-l">Type d'appareil</span>${Object.keys(DEVTYPE).map(t => { const on = state.devTypes.has(t); return `<button class="rc ${on ? 'on' : ''} ${DEV_TYPE_COUNTS[t] ? '' : 'zero'}" data-act="devtype" data-t="${t}" aria-pressed="${on}" data-tip="${esc(DEVTYPE[t].tip)}">${ic(DEVTYPE[t].icon)}${DEVTYPE[t].label}<span class="n">${fmtN(DEV_TYPE_COUNTS[t] || 0)}</span></button>`; }).join('')}
+    <span class="dh-note">Une ligne par appareil, de la connexion la plus récente à la plus ancienne · cliquez pour voir ses licences</span></div>`;
+  if (!DEV_SORTED.length) {
+    panel.innerHTML = head + `<div class="no-res"><div class="bubble">${ic('device')}</div><h3>Aucun ${devNoun() === 'appareils' ? 'appareil' : devNoun()} ne correspond</h3><p>Retirez un filtre ou choisissez une autre période de connexion.</p><button class="btn primary" data-act="clear-all">${ic('reset')}Réinitialiser les filtres</button></div>`;
+    return;
+  }
+  const cols = [['status', 'Statut'], ['device', 'Appareil'], ['lastLogin', 'Connexion'], ['lastOp', 'ECRD'], ['apps', 'Licences'], ['lastAssign', 'Affectation'], ['flags', 'Alertes']].filter(Boolean);
+  const groups = groupsOf(DEV_SORTED);
+  let budget = state.limit, rendered = 0, html = head;
+  const grpHead = (g, collapsed, wrapTd) => { const b = `<button class="grp-btn" data-act="group-toggle" data-key="${esc(g.key)}" aria-expanded="${!collapsed}" ${wrapTd ? '' : 'style="padding-left:2px"'}>${ic('chev', 'sm')}<b>${esc(groupLabel(g.key))}</b><span class="n">${fmtN(g.rows.length)}</span>${thinBar(statusCounts(g.rows), g.rows.length)}</button>`; return wrapTd ? `<tr class="grp"><td colspan="${cols.length}">${b}</td></tr>` : `<div class="grp-title">${b}</div>`; };
+  if (effectiveView() === 'table') {
+    html += `<div class="tbl-wrap"><table><thead><tr>${cols.map(([k, l]) => {
+      const srt = state.devSort.key === k ? (state.devSort.dir > 0 ? 'ascending' : 'descending') : null;
+      return `<th ${srt ? `aria-sort="${srt}"` : ''} scope="col"><button data-act="dsort" data-key="${k}" title="Trier par ${esc(l.toLowerCase())}">${esc(l)}${ic('up', 'xs')}</button></th>`;
+    }).join('')}</tr></thead><tbody>`;
+    for (const g of groups) {
+      if (g.key !== null) { const c = state.collapsed.has(String(g.key)); html += grpHead(g, c, true); if (c) continue; }
+      for (const d of g.rows) {
+        if (budget <= 0) break;
+        budget--; rendered++;
+        html += `<tr class="row ${state.drawerDev === d.device ? 'cur' : ''}" tabindex="0" data-act="dev" data-d="${esc(d.device)}">${cols.map(([k]) => `<td>${devCell(k, d)}</td>`).join('')}</tr>`;
+      }
+    }
+    html += '</tbody></table></div>';
+  } else {
+    html += '<div class="cards">';
+    for (const g of groups) {
+      if (g.key !== null) { const c = state.collapsed.has(String(g.key)); html += grpHead(g, c, false); if (c) continue; }
+      for (const d of g.rows) {
+        if (budget <= 0) break;
+        budget--; rendered++;
+        html += `<article class="lic" tabindex="0" data-act="dev" data-d="${esc(d.device)}" style="--c:${STATUS[d.status].color}">
+          <div class="lic-top">${badge(d.status)}${d.flags.length ? flagIcons(d) : ''}</div>
+          <div class="lic-app">${hl([d.brand, d.model].filter(Boolean).join(' · ') || 'Appareil')}</div>
+          <div class="lic-dev mono">${hl(d.device)}</div>
+          <div class="lic-model">${hl(d.apps.join(' · '))}</div>
+          <dl>
+            <div><dt>Dernière connexion</dt><dd>${d.lastLogin ? liveDot(d.lastLogin) + relTime(d.lastLogin, REF) : 'Jamais'}</dd></div>
+            <div><dt>Dernier ECRD</dt><dd class="mono">${hl(d.lastOp || '—')}</dd></div>
+            <div><dt>Le</dt><dd>${d.lastLogin ? fmtDT(d.lastLogin) : '—'}</dd></div>
+            <div><dt>Licences</dt><dd>${fmtN(d.rows.length)}</dd></div>
+          </dl></article>`;
+      }
+    }
+    html += '</div>';
+  }
+  const totalVisible = groups.reduce((a, g) => a + (g.key !== null && state.collapsed.has(String(g.key)) ? 0 : g.rows.length), 0);
+  if (rendered < totalVisible) html += `<div class="load-more"><button class="btn ghost" data-act="more">${ic('chev')}Afficher ${fmtN(Math.min(250, totalVisible - rendered))} de plus (${fmtN(totalVisible - rendered)} restants)</button></div>`;
+  panel.innerHTML = html;
+}
+
+function renderAnalysis() {
+  const L = FILTERED, panel = $('#panel-analysis');
+  if (!L.length) { panel.innerHTML = `<div class="no-res"><div class="bubble">${ic('chart')}</div><h3>Rien à analyser</h3><p>Aucune licence ne correspond aux filtres actuels.</p><button class="btn primary" data-act="clear-all">${ic('reset')}Réinitialiser les filtres</button></div>`; return; }
+  const c = statusCounts(L), N = L.length;
+  const {t2, t3} = state.settings;
+  const flagCount = {};
+  for (const r of L) for (const k of r.flags) flagCount[k] = (flagCount[k] || 0) + 1;
+
+  // Constats rédigés à partir des chiffres
+  const ins = [];
+  const recup = RECUP.reduce((a, k) => a + (c[k] || 0), 0);
+  if (recup) ins.push({c:'var(--st-crit)', i:'moon', t:`<b>${plural(recup, 'licence', 'licences')} (${pct(recup, N)} %)</b> sont sur des appareils sans connexion depuis plus de ${t2} jours${c.jamais ? ' ou jamais connectés' : ''}${c.dormant ? `, dont <b>${fmtN(c.dormant)}</b> depuis plus de ${t3} jours` : ''}. C'est la première piste pour récupérer des licences, après avoir vérifié que l'appareil n'est pas un terminal de secours.`, act:{k:'status', v:RECUP}});
+  if (c.libre) ins.push({c:'var(--st-free)', i:'unlock', t:`<b>${plural(c.libre, 'licence', 'licences')}</b> ne ${c.libre > 1 ? 'sont rattachées' : 'est rattachée'} à aucun appareil.`, act:{k:'status', v:['libre']}});
+  if (flagCount.noLoginSinceAssign) ins.push({c:'var(--st-serious)', i:'alert', t:`<b>${plural(flagCount.noLoginSinceAssign, 'licence a été affectée', 'licences ont été affectées')}</b> à un appareil qui ne s'est plus connecté depuis : affectation inutile ou appareil remisé ?`, act:{k:'flags', v:['noLoginSinceAssign']}});
+  if (flagCount.expired) ins.push({c:'var(--st-crit)', i:'alert', t:`<b>${plural(flagCount.expired, 'licence est expirée', 'licences sont expirées')}</b> à la date de référence.`, act:{k:'flags', v:['expired']}});
+  if (flagCount.duplicateApp) ins.push({c:'var(--st-crit)', i:'alert', t:`<b>${plural(flagCount.duplicateApp, 'licence est en doublon', 'licences sont en doublon')}</b> (même application, même appareil).`, act:{k:'flags', v:['duplicateApp']}});
+  if (flagCount.unreadable) ins.push({c:'var(--st-warn)', i:'alert', t:`<b>${plural(flagCount.unreadable, 'ligne contient', 'lignes contiennent')}</b> des valeurs illisibles (« ??? ») : problème d'encodage à l'export, à corriger à la source.`, act:{k:'flags', v:['unreadable']}});
+  const apps = new Map(); for (const r of L) apps.set(r.app ?? EMPTY, (apps.get(r.app ?? EMPTY) || 0) + 1);
+  const topApp = [...apps.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (topApp && apps.size > 1) ins.push({c:'var(--accent)', i:'tag', t:`<b>${esc(facetLabel('app', topApp[0]))}</b> représente <b>${pct(topApp[1], N)} %</b> des licences affichées (${fmtN(topApp[1])} sur ${fmtN(N)}).`, act:{k:'app', v:[topApp[0]]}});
+
+  const legend = `<div class="legend">${ST_ORDER.filter(k => c[k]).map(k => `<button class="li" data-act="chart-filter" data-key="status" data-val="${k}" data-tip="${esc(statusDesc(k))}" style="--c:${STATUS[k].color}">${ic(STATUS[k].icon)}${STATUS[k].label} <b>${fmtN(c[k])}</b> <span class="muted">${pct(c[k], N)} %</span></button>`).join('')}</div>`;
+  const seg = `<div class="segbar" role="group" aria-label="Répartition par activité">${ST_ORDER.filter(k => c[k]).map(k => {
+    const p = c[k] * 100 / N;
+    return `<button class="seg" style="flex:${c[k]} 1 0;--c:${STATUS[k].color};--fg:${STATUS[k].fg}" data-act="chart-filter" data-key="status" data-val="${k}" data-tip="${esc(`${STATUS[k].label} : ${plural(c[k], 'licence', 'licences')} (${Math.round(p)} %)\n${statusDesc(k)}`)}" aria-label="${esc(`${STATUS[k].label} : ${c[k]}`)}">${p >= 7 ? Math.round(p) + ' %' : ''}</button>`;
+  }).join('')}</div>`;
+
+  const alertsList = FLAG_ORDER.filter(k => flagCount[k]).map(k => {
+    const s = SEV[FLAGS[k].sev];
+    return `<div class="alert" style="--c:${s.color}"><div class="alert-top"><span class="ic">${ic(s.icon)}</span><b>${esc(FLAGS[k].label)}</b><span class="n">${fmtN(flagCount[k])}</span></div>
+      <span class="sev">${s.label}</span><p>${esc(FLAGS[k].help)}</p>
+      <button class="btn ghost" data-act="flag-show" data-flag="${k}">${ic('list', 'sm')}Voir ${flagCount[k] > 1 ? 'les ' + fmtN(flagCount[k]) + ' licences' : 'la licence'}</button></div>`;
+  }).join('');
+
+  panel.innerHTML = `<div class="an-grid">
+    <div class="card full"><h3>${ic('sparkles')}Ce qu'il faut retenir</h3><p class="csub">Constats calculés sur les ${plural(N, 'licence affichée', 'licences affichées')} · situation au ${fmtDT(REF)}</p>
+      <ul class="insights">${ins.map(x => `<li><span class="ic" style="--c:${x.c}">${ic(x.i)}</span><p>${x.t} <button class="link" data-act="insight" data-k="${x.act.k}" data-v="${esc(JSON.stringify(x.act.v))}">Afficher</button></p></li>`).join('') || '<li><p>Aucun point notable sur cette sélection.</p></li>'}</ul></div>
+    <div class="card full"><h3>${ic('clock')}Activité du parc</h3><p class="csub">Jours écoulés depuis la dernière connexion de l'appareil · cliquez sur un segment pour filtrer</p>${seg}${legend}</div>
+    <div class="card"><h3>${ic('tag')}Par application</h3><p class="csub">Nombre de licences, réparties par activité</p>${stackChart('app', L)}</div>
+    <div class="card"><h3>${ic('device')}Par marque d'appareil</h3><p class="csub">Nombre de licences, réparties par activité</p>${stackChart('brand', L)}</div>
+    <div class="card"><h3>${ic('user')}Par utilisateur ayant attribué</h3><p class="csub">Qui a affecté les licences</p>${stackChart('assignedBy', L)}</div>
+    <div class="card"><h3>${ic('calendar')}Affectations par année</h3><p class="csub">Date d'affectation de la licence à l'appareil actuel</p>${yearChart(L)}</div>
+    <div class="card full"><h3>${ic('alert')}Points d'attention</h3><p class="csub">Contrôles automatiques de cohérence · les « Info » sont souvent normales mais méritent un coup d'œil</p>
+      ${alertsList ? `<div class="alerts">${alertsList}</div>` : '<p class="muted">Aucune anomalie détectée sur cette sélection.</p>'}</div>
+  </div>`;
+}
+function stackChart(key, L, top = 8) {
+  if (!MAPPED.has(key)) return '<p class="muted">Colonne absente du fichier.</p>';
+  const g = new Map();
+  for (const r of L) { const v = r[key] ?? EMPTY; let o = g.get(v); if (!o) { o = {v, total: 0, st: {}}; g.set(v, o); } o.total++; o.st[r.status] = (o.st[r.status] || 0) + 1; }
+  let arr = [...g.values()].sort((a, b) => b.total - a.total || collator.compare(String(a.v), String(b.v)));
+  if (arr.length > top) {
+    const rest = arr.slice(top - 1);
+    arr = arr.slice(0, top - 1);
+    const other = {v: null, label: `Autres (${rest.length})`, total: 0, st: {}};
+    for (const o of rest) { other.total += o.total; for (const k in o.st) other.st[k] = (other.st[k] || 0) + o.st[k]; }
+    arr.push(other);
+  }
+  const max = Math.max(...arr.map(o => o.total));
+  return arr.map(o => {
+    const label = o.v === null ? o.label : facetLabel(key, o.v);
+    const lbl = o.v === null ? `<span class="sr-lbl muted">${esc(label)}</span>` : `<button class="sr-lbl" data-act="chart-filter" data-key="${key}" data-val="${esc(o.v)}" title="Filtrer : ${esc(label)}">${esc(label)}</button>`;
+    const segs = ST_ORDER.filter(k => o.st[k]).map(k => `<span style="flex:${o.st[k]} 1 0;--c:${STATUS[k].color}" ${o.v === null ? '' : `data-act="chart-filter" data-key="${key}" data-val="${esc(o.v)}" data-st="${k}"`} data-tip="${esc(`${label}\n${STATUS[k].label} : ${o.st[k]} (${pct(o.st[k], o.total)} %)`)}"></span>`).join('');
+    return `<div class="sr">${lbl}<div class="sr-track"><div class="sr-bar" style="width:${o.total * 100 / max}%">${segs}</div></div><span class="sr-val">${fmtN(o.total)}</span></div>`;
+  }).join('');
+}
+function niceStep(max) { const raw = max / 4, p = Math.pow(10, Math.floor(Math.log10(raw || 1))), n = raw / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; }
+function yearChart(L) {
+  const m = new Map();
+  for (const r of L) if (r.assignYear) m.set(r.assignYear, (m.get(r.assignYear) || 0) + 1);
+  if (!m.size) return '<p class="muted">Aucune date d\'affectation.</p>';
+  const ys = [...m.keys()], y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const years = []; for (let y = y0; y <= y1; y++) years.push(y);
+  const max = Math.max(...m.values());
+  const step = Math.max(1, niceStep(max)), top = Math.ceil(max / step) * step;
+  const ticks = []; for (let t = 0; t <= top; t += step) ticks.push(t);
+  const maxYear = years.find(y => m.get(y) === max);
+  return `<div class="cc">
+    <div class="cc-y">${ticks.map(t => `<span style="bottom:${t * 100 / top}%">${t}</span>`).join('')}</div>
+    <div class="cc-plot">${ticks.slice(1).map(t => `<span class="cc-grid" style="bottom:${t * 100 / top}%"></span>`).join('')}
+      ${years.map(y => { const n = m.get(y) || 0; return `<button class="cc-col" ${n ? `data-act="chart-filter" data-key="assignYear" data-val="${y}"` : 'disabled'} data-tip="${y} : ${plural(n, 'licence affectée', 'licences affectées')}" aria-label="${y} : ${n}"><span class="cc-bar" style="height:${n * 100 / top}%">${y === maxYear || y === y1 ? `<span class="cc-lbl">${n}</span>` : ''}</span></button>`; }).join('')}
+    </div>
+    <div class="cc-x">${years.map(y => `<span>${years.length > 10 ? "'" + String(y).slice(2) : y}</span>`).join('')}</div>
+  </div>`;
+}
+
+/* =========================================================
+   Panneau de détail
+   ========================================================= */
+const drawerOpen = () => state.drawer >= 0 || !!state.drawerDev;
+function showDrawer(sel) {
+  $('#drawer').classList.add('on');
+  $('#drawer').setAttribute('aria-hidden', 'false');
+  $('#scrim').classList.add('on');
+  $$('.row.cur').forEach(e => e.classList.remove('cur'));
+  const el = $(sel); if (el && el.matches('tr')) el.classList.add('cur');
+  setTimeout(() => { const b = $('#drawer [data-act="drawer-close"]'); if (b) b.focus({preventScroll: true}); }, 50);
+}
+function openDevDrawer(id) {
+  state.drawer = -1; state.drawerDev = id;
+  renderDevDrawer();
+  showDrawer(`[data-act="dev"][data-d="${CSS.escape(id)}"]`);
+}
+function renderDevDrawer() {
+  const full = DEV_INDEX.get(state.drawerDev);
+  if (!full) return;
+  const d = DEVICES.find(x => x.device === full.device) || full;
+  const pos = DEV_SORTED.findIndex(x => x.device === d.device);
+  const s = STATUS[d.status];
+  const copyBtn = v => v ? `<button class="icon-btn" data-act="copy" data-v="${esc(v)}" aria-label="Copier" title="Copier">${ic('copy', 'sm')}</button>` : '';
+  const age = d.age == null ? `<div class="big-age" style="--c:${s.color}"><span class="t">Aucune connexion enregistrée pour cet appareil.</span></div>`
+    : `<div class="big-age" style="--c:${s.color}"><span class="v">${liveDot(d.lastLogin)}${d.age < 1 ? relTime(d.lastLogin, REF).replace('il y a ', '') : fmtN(d.age) + ' j'}</span><span class="t">${d.age < 1 ? 'depuis la dernière connexion' : 'sans connexion au ' + fmtDate(REF)}<small>${esc(s.label)} : ${esc(statusDesc(d.status).toLowerCase())}</small></span></div>`;
+  const kv = [
+    ['Appareil', esc(d.device) + copyBtn(d.device), true], ['Type', esc(DEVTYPE[d.devType].label)], ['Marque', esc(d.brand || '—')], ['Modèle', esc(d.model || '—')],
+    ['Dernière connexion', d.lastLogin ? fmtDT(d.lastLogin) : '—'], ['Dernier ECRD', d.lastOp ? esc(d.lastOp) + copyBtn(d.lastOp) : '—', true],
+    ['Dernière affectation', d.lastAssign ? fmtDT(d.lastAssign) : '—'], ['Attribuée par', esc(d.assignedBy || '—')], ["Poste d'attribution", esc(d.host || '—')],
+  ].map(([k, v, mono]) => `<div class="k">${k}</div><div class="v ${mono ? 'mono' : ''}">${v}</div>`).join('');
+  const lic = [...full.rows].sort((a, b) => (b.assignDate || 0) - (a.assignDate || 0));
+  const quick = [['model', 'Même modèle'], ['lastOp', 'Même ECRD']].filter(([k]) => d[k])
+    .map(([k, l]) => `<button class="btn ghost" data-act="filter-by" data-key="${k}" data-val="${esc(d[k])}">${ic(FIELD_ICON[k], 'sm')}${l}</button>`).join('');
+  $('#drawer').innerHTML = `
+    <div class="dr-head">
+      <div class="dr-bar">${badge(d.status)}<span class="dr-pos">${pos >= 0 ? `${fmtN(pos + 1)} / ${fmtN(DEV_SORTED.length)}` : 'hors filtre'}</span>
+        <button class="icon-btn glass" data-act="drawer-nav" data-dir="-1" aria-label="Appareil précédent" ${pos <= 0 ? 'disabled' : ''}>${ic('chev-l')}</button>
+        <button class="icon-btn glass" data-act="drawer-nav" data-dir="1" aria-label="Appareil suivant" ${pos < 0 || pos >= DEV_SORTED.length - 1 ? 'disabled' : ''}>${ic('chev-r')}</button>
+        <button class="icon-btn glass" data-act="drawer-close" aria-label="Fermer">${ic('x')}</button></div>
+      <h2>${esc([d.brand, d.model].filter(Boolean).join(' ') || 'Appareil')}</h2>
+      <div class="mono">${esc(d.device)}</div>
+      <div class="sub">${esc(DEVTYPE[d.devType].label)} · ${plural(full.rows.length, 'licence', 'licences')}</div>
+    </div>
+    <div class="dr-body">
+      ${age}
+      <div class="dr-sec"><h4>Dernière connexion</h4><ul class="tl">
+        ${d.lastLogin ? `<li><span class="d">${fmtDT(d.lastLogin)}</span><div class="x">${d.lastOp ? "par l'ECRD <b class=\"mono\">" + esc(d.lastOp) + '</b>' : 'ECRD inconnu'} · ${relTime(d.lastLogin, REF)}</div></li>` : '<li><span class="d">Jamais connecté</span></li>'}
+        <li class="ref"><span class="d">Situation au</span> ${fmtDT(REF)}</li></ul></div>
+      <div class="dr-sec"><h4>Licences sur cet appareil (${full.rows.length})</h4>${lic.map(o => `<button class="sib" data-act="row" data-i="${o._i}">${ic('tag', 'sm')}<b>${esc(o.app || '—')}</b><span class="muted" style="margin-left:auto;font-size:12.5px">${o.assignDate ? 'affectée le ' + fmtDate(o.assignDate) : ''}${o.assignedBy ? ' par ' + esc(o.assignedBy) : ''}</span>${o.flags.some(k => FLAGS[k].sev !== 'info') ? `<span class="flag-ic" style="--c:${SEV[FLAGS[o.flags.find(k => FLAGS[k].sev !== 'info')].sev].color}">${ic('alert')}</span>` : ''}</button>`).join('')}</div>
+      ${d.flags.length ? `<div class="dr-sec"><h4>Points d'attention</h4>${[...d.flags].sort((a, b) => SEV[FLAGS[b].sev].rank - SEV[FLAGS[a].sev].rank).map(k => { const sv = SEV[FLAGS[k].sev]; return `<div class="flag-row" style="--c:${sv.color}">${ic(sv.icon)}<div><b>${esc(FLAGS[k].label)}</b><p>${esc(FLAGS[k].help)}</p></div></div>`; }).join('')}</div>` : ''}
+      <div class="dr-sec"><h4>Toutes les informations</h4><div class="kv">${kv}</div></div>
+      ${quick ? `<div class="dr-sec"><h4>Filtrer la liste sur…</h4><div class="quick">${quick}</div></div>` : ''}
+    </div>`;
+}
+function openDrawer(i) {
+  state.drawerDev = null;
+  state.drawer = i;
+  renderDrawer();
+  $('#drawer').classList.add('on');
+  $('#drawer').setAttribute('aria-hidden', 'false');
+  $('#scrim').classList.add('on');
+  $$('tr.row.cur').forEach(e => e.classList.remove('cur'));
+  const tr = $(`tr.row[data-i="${i}"]`); if (tr) tr.classList.add('cur');
+  setTimeout(() => { const b = $('#drawer [data-act="drawer-close"]'); if (b) b.focus({preventScroll: true}); }, 50);
+}
+function closeDrawer() {
+  const i = state.drawer, dv = state.drawerDev;
+  state.drawer = -1; state.drawerDev = null;
+  $('#drawer').classList.remove('on');
+  $('#drawer').setAttribute('aria-hidden', 'true');
+  $('#scrim').classList.remove('on');
+  $$('tr.row.cur').forEach(e => e.classList.remove('cur'));
+  const el = dv ? $(`[data-act="dev"][data-d="${CSS.escape(dv)}"]`) : $(`[data-act="row"][data-i="${i}"]`);
+  if (el) el.focus({preventScroll: true});
+}
+function navDrawer(dir) {
+  if (state.drawerDev) {
+    const pos = DEV_SORTED.findIndex(d => d.device === state.drawerDev), next = DEV_SORTED[pos + dir];
+    if (!next) return;
+    if (pos + dir >= state.limit) { state.limit += 250; renderPanel(); }
+    openDevDrawer(next.device);
+    const el = $(`[data-act="dev"][data-d="${CSS.escape(next.device)}"]`);
+    if (el) el.scrollIntoView({block: 'nearest'});
+    return;
+  }
+  const pos = SORTED.findIndex(r => r._i === state.drawer);
+  const next = SORTED[pos + dir];
+  if (next) {
+    if (SORTED.indexOf(next) >= state.limit) { state.limit += 250; renderPanel(); }
+    openDrawer(next._i);
+    const el = $(`[data-act="row"][data-i="${next._i}"]`);
+    if (el) el.scrollIntoView({block: 'nearest'});
+  }
+}
+function renderDrawer() {
+  const r = ROWS[state.drawer];
+  if (!r) return;
+  const pos = SORTED.findIndex(x => x._i === r._i);
+  const s = STATUS[r.status];
+  const copyBtn = v => v ? `<button class="icon-btn" data-act="copy" data-v="${esc(v)}" aria-label="Copier" title="Copier">${ic('copy', 'sm')}</button>` : '';
+  const kv = FIELDS.filter(f => MAPPED.has(f.key)).map(f => {
+    const v = r[f.key];
+    const disp = v == null ? '<span class="muted">—</span>' : f.date ? fmtDT(v) : esc(v);
+    const cp = ['device', 'id', 'lastOp', 'host'].includes(f.key) && v ? copyBtn(v) : '';
+    return `<div class="k">${esc(f.label)}</div><div class="v ${['device', 'id', 'lastOp'].includes(f.key) ? 'mono' : ''}">${disp}${cp}</div>`;
+  }).join('') + state.data.extras.map((e, j) => `<div class="k">${esc(e.label)}</div><div class="v">${r._extra[j] == null ? '<span class="muted">—</span>' : esc(cellStr(r._extra[j]))}</div>`).join('');
+  const events = [];
+  if (r.assignDate) events.push({d: r.assignDate, h: `<span class="d">Licence affectée</span> · ${fmtDT(r.assignDate)}<div class="x">par ${esc(r.assignedBy || '—')}${r.host ? ' depuis ' + esc(r.host) : ''}</div>`});
+  if (r.lastLogin) events.push({d: r.lastLogin, h: `<span class="d">Dernière connexion de l'appareil</span> · ${fmtDT(r.lastLogin)}<div class="x">${r.lastOp ? 'ECRD ' + esc(r.lastOp) : 'ECRD inconnu'} · ${relTime(r.lastLogin, REF)}</div>`});
+  if (r.expiry) events.push({d: r.expiry, h: `<span class="d">Échéance</span> · ${fmtDate(r.expiry)}`});
+  events.sort((a, b) => a.d - b.d);
+  const siblings = r.device ? ROWS.filter(o => o.device === r.device && o._i !== r._i) : [];
+  const quick = [
+    ['app', 'Même application'], ['model', 'Même modèle'], ['assignedBy', 'Même utilisateur'], ['host', 'Même poste'], ['lastOp', 'Même ECRD'],
+  ].filter(([k]) => r[k]).map(([k, l]) => `<button class="btn ghost" data-act="filter-by" data-key="${k}" data-val="${esc(r[k])}">${ic(FIELD_ICON[k], 'sm')}${l}</button>`).join('');
+  const age = r.status === 'libre' ? `<div class="big-age" style="--c:${s.color}"><span class="v">${ic('unlock', 'lg')}</span><span class="t">Licence disponible : aucun appareil ne l'utilise.</span></div>`
+    : r.age == null ? `<div class="big-age" style="--c:${s.color}"><span class="t">Aucune connexion enregistrée pour cet appareil.</span></div>`
+    : `<div class="big-age" style="--c:${s.color}"><span class="v">${fmtN(r.age)} j</span><span class="t">sans connexion au ${fmtDate(REF)}<small>${esc(STATUS[r.status].label)} : ${esc(statusDesc(r.status).toLowerCase())}</small></span></div>`;
+  $('#drawer').innerHTML = `
+    <div class="dr-head">
+      <div class="dr-bar">${badge(r.status)}<span class="dr-pos">${pos >= 0 ? `${fmtN(pos + 1)} / ${fmtN(SORTED.length)}` : 'hors filtre'}</span>
+        <button class="icon-btn glass" data-act="drawer-nav" data-dir="-1" aria-label="Licence précédente" ${pos <= 0 ? 'disabled' : ''}>${ic('chev-l')}</button>
+        <button class="icon-btn glass" data-act="drawer-nav" data-dir="1" aria-label="Licence suivante" ${pos < 0 || pos >= SORTED.length - 1 ? 'disabled' : ''}>${ic('chev-r')}</button>
+        <button class="icon-btn glass" data-act="drawer-close" aria-label="Fermer">${ic('x')}</button></div>
+      <h2>${esc(r.app || 'Licence')}</h2>
+      <div class="mono">${esc(r.device || 'Aucun appareil')}</div>
+      <div class="sub">${esc([r.brand, r.model].filter(Boolean).join(' · ') || '')}</div>
+    </div>
+    <div class="dr-body">
+      ${age}
+      ${r.flags.length ? `<div class="dr-sec"><h4>Points d'attention</h4>${[...r.flags].sort((a, b) => SEV[FLAGS[b].sev].rank - SEV[FLAGS[a].sev].rank).map(k => { const sv = SEV[FLAGS[k].sev]; return `<div class="flag-row" style="--c:${sv.color}">${ic(sv.icon)}<div><b>${esc(FLAGS[k].label)}</b><p>${esc(FLAGS[k].help)}</p></div></div>`; }).join('')}</div>` : ''}
+      ${events.length ? `<div class="dr-sec"><h4>Chronologie</h4><ul class="tl">${events.map(e => `<li>${e.h}</li>`).join('')}<li class="ref"><span class="d">Situation au</span> ${fmtDT(REF)}</li></ul></div>` : ''}
+      <div class="dr-sec"><h4>Toutes les informations</h4><div class="kv">${kv}</div></div>
+      ${siblings.length ? `<div class="dr-sec"><h4>Autres licences sur cet appareil (${siblings.length})</h4>${siblings.map(o => `<button class="sib" data-act="row" data-i="${o._i}">${badge(o.status)}<b>${esc(o.app || '—')}</b><span class="muted" style="margin-left:auto">${o.assignDate ? fmtDate(o.assignDate) : ''}</span></button>`).join('')}</div>` : ''}
+      ${quick ? `<div class="dr-sec"><h4>Filtrer la liste sur…</h4><div class="quick">${quick}</div></div>` : ''}
+    </div>`;
+}
+
+/* =========================================================
+   Suggestions de recherche
+   ========================================================= */
+let SUG = [], sugActive = -1;
+const RECENTS = () => LS.get(K_RECENT, []);
+function pushRecent(q) {
+  q = q.trim(); if (!q) return;
+  LS.set(K_RECENT, [q, ...RECENTS().filter(x => x !== q)].slice(0, 6));
+}
+function currentToken() {
+  const input = $('#q'), v = input.value, caret = input.selectionStart ?? v.length;
+  const before = v.slice(0, caret);
+  const m = before.match(/(?:^|\s)(-?[^\s]*)$/);
+  const tok = m ? m[1] : '';
+  return {tok, start: caret - tok.length, end: caret};
+}
+function buildSuggestions() {
+  if (!state.data) return [];
+  const {tok} = currentToken();
+  const out = [];
+  if (!tok) {
+    if (state.query.trim()) return [];
+    RECENTS().forEach(q => out.push({kind: 'recent', label: q, group: 'Recherches récentes', icon: 'history'}));
+    [['statut:dormant', 'Licences dormantes'], ['jours>90', 'Plus de 90 jours sans connexion'], ['marque:samsung -sm-a546b', 'Samsung hors SM-A546B'], ['annee:2026', 'Affectées en 2026']]
+      .forEach(([q, l]) => out.push({kind: 'example', label: q, hint: l, group: 'Exemples', icon: 'sparkles'}));
+    return out;
+  }
+  const neg = tok.startsWith('-');
+  const t = neg ? tok.slice(1) : tok;
+  const ci = t.search(/[:=><]/);
+  if (ci > 0) {
+    const field = ALIASES[norm(t.slice(0, ci))];
+    const q = norm(t.slice(ci + 1).replace(/^[=:<>]+/, '').replace(/^"/, ''));
+    if (!field) return [];
+    if (field === 'status') ST_ORDER.forEach(k => { if (!q || norm(STATUS[k].label).includes(q) || k.startsWith(q)) out.push({kind: 'value', field: 'status', value: k, label: STATUS[k].label, count: ROWS.filter(r => r.status === k).length, group: 'Activité', icon: STATUS[k].icon}); });
+    else if (field === 'flag') FLAG_ORDER.forEach(k => { const n = ROWS.filter(r => r.flags.includes(k)).length; if (n && (!q || norm(FLAGS[k].label).includes(q))) out.push({kind: 'value', field: 'flags', value: k, label: FLAGS[k].label, count: n, group: "Points d'attention", icon: 'alert'}); });
+    else if (VALUES[field]) [...VALUES[field].entries()].filter(([v]) => !q || norm(v).includes(q) || alnum(v).includes(alnum(q)))
+      .sort((a, b) => (norm(b[0]).startsWith(q) - norm(a[0]).startsWith(q)) || b[1] - a[1]).slice(0, 10)
+      .forEach(([v, n]) => out.push({kind: 'value', field, value: v, label: v, count: n, group: FIELD[field].label, icon: FIELD_ICON[field], neg}));
+    return out;
+  }
+  const q = norm(t), qa = alnum(t);
+  if (!q) return [];
+  const prefixes = [...new Set(Object.entries(ALIASES).filter(([a]) => a.startsWith(q) && a !== q).map(([a, f]) => FIELD_PREFIX[f] || a))].slice(0, 2);
+  prefixes.forEach(p => out.push({kind: 'prefix', label: p + ':', hint: 'Chercher dans ' + (FIELD[ALIASES[p]] ? FIELD[ALIASES[p]].label : p === 'statut' ? 'Activité' : p === 'annee' ? "l'année d'affectation" : p).toLowerCase(), group: 'Champs', icon: 'filter'}));
+  ST_ORDER.forEach(k => { if (norm(STATUS[k].label).includes(q)) { const n = ROWS.filter(r => r.status === k).length; if (n) out.push({kind: 'value', field: 'status', value: k, label: STATUS[k].label, count: n, group: 'Activité', icon: STATUS[k].icon, neg}); } });
+  const cands = [];
+  for (const f of SUGGEST_FIELDS) {
+    if (!VALUES[f]) continue;
+    for (const [v, n] of VALUES[f]) {
+      const nv = norm(v);
+      const i = nv.indexOf(q);
+      if (i >= 0 || (qa.length >= 3 && alnum(v).includes(qa))) cands.push({field: f, value: v, count: n, score: (i === 0 ? 3 : i > 0 ? 2 : 1) * 1000 + Math.min(n, 999) - (f === 'device' ? 500 : 0)});
+    }
+  }
+  cands.sort((a, b) => b.score - a.score).slice(0, 9).forEach(cd => out.push({kind: 'value', field: cd.field, value: cd.value, label: cd.value, count: cd.count, group: 'Valeurs', fieldLabel: FIELD[cd.field].label, icon: FIELD_ICON[cd.field], neg}));
+  return out;
+}
+function renderSuggest() {
+  const box = $('#suggest'), input = $('#q');
+  SUG = document.activeElement === input ? buildSuggestions() : [];
+  if (!SUG.length) { box.hidden = true; input.setAttribute('aria-expanded', 'false'); sugActive = -1; return; }
+  sugActive = Math.min(sugActive, SUG.length - 1);
+  let html = '', g = null;
+  const {tok} = currentToken();
+  const tq = norm(tok.replace(/^-/, '').replace(/^[^:=<>]*[:=<>]+"?/, ''));
+  SUG.forEach((s, i) => {
+    if (s.group !== g) { g = s.group; html += `<div class="sg-h">${esc(g)}</div>`; }
+    let label = esc(s.label);
+    if (tq && s.kind === 'value') { const n = norm(s.label), j = n.indexOf(tq); if (j >= 0) label = esc(s.label.slice(0, j)) + '<mark>' + esc(s.label.slice(j, j + tq.length)) + '</mark>' + esc(s.label.slice(j + tq.length)); }
+    html += `<button class="sg" role="option" id="sg-${i}" data-act="suggest" data-i="${i}" aria-selected="${i === sugActive}">
+      <span class="ic">${ic(s.icon || 'search', 'sm')}</span>
+      <span class="t">${s.neg ? '<b>Exclure</b> ' : ''}${s.kind === 'example' || s.kind === 'prefix' || s.kind === 'recent' ? `<span class="mono">${label}</span>` : label}${s.hint ? ` <span class="f">· ${esc(s.hint)}</span>` : ''}${s.fieldLabel ? ` <span class="f">· ${esc(s.fieldLabel)}</span>` : ''}</span>
+      ${s.count != null ? `<span class="n">${fmtN(s.count)}</span>` : ''}</button>`;
+  });
+  html += `<div class="sg-tip">Astuce : <code>-mot</code> pour exclure, <code>jours&gt;90</code>, <code>"expression exacte"</code> · <button class="link" data-act="help">toutes les astuces</button></div>`;
+  box.innerHTML = html;
+  box.hidden = false;
+  input.setAttribute('aria-expanded', 'true');
+  input.setAttribute('aria-activedescendant', sugActive >= 0 ? 'sg-' + sugActive : '');
+}
+const FACET_FIELDS = new Set(['status', 'flags', 'app', 'brand', 'model', 'assignedBy', 'host', 'licType']);
+function applySuggestion(i) {
+  const s = SUG[i];
+  if (!s) return;
+  const input = $('#q');
+  const {start, end} = currentToken();
+  const v = input.value;
+  const replaceTok = rep => { input.value = (v.slice(0, start) + rep + v.slice(end)).replace(/\s{2,}/g, ' '); const c = start + rep.length; input.setSelectionRange(c, c); };
+  if (s.kind === 'recent' || s.kind === 'example') { input.value = s.label; }
+  else if (s.kind === 'prefix') { replaceTok(s.label); }
+  else if (s.kind === 'value') {
+    if (FACET_FIELDS.has(s.field) && !s.neg) {
+      replaceTok('');
+      input.value = input.value.trim() ? input.value.replace(/\s+$/, '') + ' ' : '';
+      facetSet(s.field).add(String(s.value));
+      toast(`Filtre ajouté : ${FACET[s.field] ? FACET[s.field].label : s.field} = ${facetLabel(s.field, String(s.value))}`, 'info', 2200);
+    } else {
+      const val = String(s.value);
+      const prefix = (s.neg ? '-' : '') + (s.field === 'flags' ? 'alerte' : FIELD_PREFIX[s.field] || s.field) + ':';
+      const valOut = s.field === 'status' ? STATUS[val].label : s.field === 'flags' ? FLAGS[val].label : val;
+      replaceTok(prefix + (/\s/.test(valOut) ? `"${valOut}"` : valOut) + ' ');
+    }
+  }
+  state.query = input.value;
+  sugActive = -1;
+  state.limit = 250;
+  update();
+  input.focus();
+  renderSuggest();
+}
+
+/* =========================================================
+   Exports : .xlsx (zip non compressé), CSV, presse-papiers
+   ========================================================= */
+function exportColumns() {
+  const cols = [
+    {h:'Statut', w:16, get:r => STATUS[r.status].label},
+    {h:'Jours sans connexion', w:12, num:true, get:r => r.age},
+  ];
+  for (const f of FIELDS) if (MAPPED.has(f.key)) cols.push({h: f.label, w: f.date ? 18 : f.key === 'id' ? 36 : f.key === 'device' ? 30 : 16, date: !!f.date, get: r => r[f.key]});
+  cols.push({h:"Points d'attention", w:40, get:r => r.flags.map(k => FLAGS[k].label).join(' ; ')});
+  state.data.extras.forEach((e, j) => cols.push({h: e.label, w: 16, get: r => r._extra[j]}));
+  return cols;
+}
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zipStore(files) {
+  const enc = new TextEncoder(), chunks = [], central = [];
+  const now = new Date();
+  const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), data = enc.encode(f.data), crc = crc32(data), size = data.length;
+    const lh = new Uint8Array(30 + name.length), lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint16(6, 0x0800, true); lv.setUint16(8, 0, true);
+    lv.setUint16(10, dosTime, true); lv.setUint16(12, dosDate, true); lv.setUint32(14, crc, true); lv.setUint32(18, size, true); lv.setUint32(22, size, true);
+    lv.setUint16(26, name.length, true); lv.setUint16(28, 0, true); lh.set(name, 30);
+    chunks.push(lh, data);
+    const ch = new Uint8Array(46 + name.length), cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true); cv.setUint16(8, 0x0800, true); cv.setUint16(10, 0, true);
+    cv.setUint16(12, dosTime, true); cv.setUint16(14, dosDate, true); cv.setUint32(16, crc, true); cv.setUint32(20, size, true); cv.setUint32(24, size, true);
+    cv.setUint16(28, name.length, true); cv.setUint32(42, offset, true); ch.set(name, 46);
+    central.push(ch);
+    offset += lh.length + size;
+  }
+  const cdSize = central.reduce((a, c) => a + c.length, 0);
+  const end = new Uint8Array(22), ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true); ev.setUint32(12, cdSize, true); ev.setUint32(16, offset, true);
+  return new Blob([...chunks, ...central, end], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+const xmlEsc = s => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const colName = i => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+const toSerial = d => (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()) / DAY) + 25569;
+function exportDevColumns() {
+  return [
+    {h:'Type', w:12, get:d => DEVTYPE[d.devType].label},
+    {h:'Appareil', w:32, get:d => d.device},
+    {h:'Marque', w:14, get:d => d.brand},
+    {h:'Modèle', w:20, get:d => d.model},
+    {h:'Statut', w:16, get:d => STATUS[d.status].label},
+    {h:'Jours sans connexion', w:12, num:true, get:d => d.age},
+    {h:'Dernière connexion', w:18, get:d => d.lastLogin},
+    {h:'Dernier ECRD', w:12, get:d => d.lastOp},
+    {h:'Nombre de licences', w:12, num:true, get:d => d.rows.length},
+    {h:'Applications', w:36, get:d => d.apps.join(', ')},
+    {h:'Dernière affectation', w:18, get:d => d.lastAssign},
+    {h:'Attribuée par', w:14, get:d => d.assignedBy},
+    {h:"Poste d'attribution", w:18, get:d => d.host},
+    {h:"Points d'attention", w:40, get:d => d.flags.map(k => FLAGS[k].label).join(' ; ')},
+  ];
+}
+function exportSet() {
+  return state.tab === 'devices'
+    ? {cols: exportDevColumns(), list: DEV_SORTED, sheet: 'PDA', file: 'connexions-pda', one: 'appareil exporté', many: 'appareils exportés'}
+    : {cols: exportColumns(), list: SORTED, sheet: 'Licences', file: 'licences-pda', one: 'licence exportée', many: 'licences exportées'};
+}
+function exportXlsx() {
+  const {cols, list, sheet: sheetName, file, one, many} = exportSet();
+  const last = colName(cols.length - 1), nRows = list.length + 1;
+  let sd = `<row r="1">${cols.map((c, i) => `<c r="${colName(i)}1" t="inlineStr" s="1"><is><t>${xmlEsc(c.h)}</t></is></c>`).join('')}</row>`;
+  list.forEach((r, ri) => {
+    const rn = ri + 2;
+    sd += `<row r="${rn}">` + cols.map((c, i) => {
+      const v = c.get(r), ref = colName(i) + rn;
+      if (v == null || v === '') return '';
+      if (v instanceof Date) return `<c r="${ref}" s="2"><v>${toSerial(v)}</v></c>`;
+      if (c.num && typeof v === 'number') return `<c r="${ref}"><v>${v}</v></c>`;
+      return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(v instanceof Date ? fmtDT(v) : v)}</t></is></c>`;
+    }).join('') + `</row>`;
+  });
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.w}" customWidth="1"/>`).join('')}</cols><sheetData>${sd}</sheetData><autoFilter ref="A1:${last}${nRows}"/></worksheet>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy hh:mm"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF4F46E5"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${sheetName}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">${sheetName}!$A$1:$${last}$${nRows}</definedName></definedNames></workbook>`;
+  const files = [
+    {name:'[Content_Types].xml', data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`},
+    {name:'_rels/.rels', data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`},
+    {name:'xl/workbook.xml', data: wb},
+    {name:'xl/_rels/workbook.xml.rels', data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
+    {name:'xl/worksheets/sheet1.xml', data: sheet},
+    {name:'xl/styles.xml', data: styles},
+  ];
+  download(zipStore(files), `${file}_${fileStamp()}.xlsx`);
+  toast(`${plural(list.length, one, many)} en Excel`);
+}
+const fileStamp = () => { const d = new Date(); return `${isoDay(d)}_${pad(d.getHours())}${pad(d.getMinutes())}`; };
+function delimited(sep) {
+  const {cols, list} = exportSet();
+  const q = v => { if (v == null) return ''; let s = v instanceof Date ? fmtDT(v) : String(v); if (sep === '\t') return s.replace(/[\t\r\n]+/g, ' '); return /[";\r\n]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  return [cols.map(c => q(c.h)).join(sep), ...list.map(r => cols.map(c => q(c.get(r))).join(sep))].join('\r\n');
+}
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function copyText(text, msg) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+  }
+  toast(msg || 'Copié');
+}
+
+/* =========================================================
+   Dialogues, thème, toasts, info-bulles
+   ========================================================= */
+function toast(msg, kind = 'ok', ms = 3500) {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.innerHTML = ic(kind === 'err' ? 'alert' : kind === 'info' ? 'info' : 'check-circle') + `<span>${esc(msg)}</span>`;
+  $('#toasts').appendChild(el);
+  setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 320); }, ms);
+}
+function applyTheme() {
+  document.documentElement.dataset.theme = state.theme;
+  const icon = {auto: 'contrast', light: 'sun', dark: 'moon'}[state.theme];
+  const label = {auto: 'Thème automatique', light: 'Thème clair', dark: 'Thème sombre'}[state.theme];
+  $('#theme-btn').innerHTML = ic(icon);
+  $('#theme-btn').title = label + ' (cliquer pour changer)';
+}
+function openSettings() {
+  const d = state.data, s = state.settings;
+  const dlg = $('#dlg-settings');
+  const mapRows = d ? FIELDS.map(f => `<tr><td>${esc(f.label)}</td><td>${d.map[f.key] != null ? esc(d.headers[d.map[f.key]] || (d.codes && d.codes[d.map[f.key]]) || '') : '<span class="muted">non trouvée</span>'}</td></tr>`).join('') + d.extras.map(e => `<tr><td class="muted">Colonne supplémentaire</td><td>${esc(e.label)}</td></tr>`).join('') : '';
+  const stored = !!LS.get(K_DATA, null);
+  const embedded = !!embeddedPayload();
+  dlg.innerHTML = `<div class="dlg-head">${ic('sliders')}<h2>Réglages</h2><button class="icon-btn glass" data-act="dlg-close" aria-label="Fermer">${ic('x')}</button></div>
+  <div class="dlg-body">
+    <section><h3>Seuils d'activité</h3><p class="hint">Nombre de jours écoulés depuis la dernière connexion de l'appareil.</p>
+      <div class="thr">
+        <label><span class="st" style="--c:${STATUS.actif.color}">${ic(STATUS.actif.icon)}Actif</span> jusqu'à <input type="number" min="0" id="s-t1" value="${s.t1}"> jours</label>
+        <label><span class="st" style="--c:${STATUS.surveiller.color}">${ic(STATUS.surveiller.icon)}À surveiller</span> jusqu'à <input type="number" min="1" id="s-t2" value="${s.t2}"> jours</label>
+        <label><span class="st" style="--c:${STATUS.inactif.color}">${ic(STATUS.inactif.icon)}Inactif</span> jusqu'à <input type="number" min="2" id="s-t3" value="${s.t3}"> jours, puis <span class="st" style="--c:${STATUS.dormant.color}">${ic(STATUS.dormant.icon)}Dormant</span></label>
+      </div></section>
+    <section><h3>Date de référence</h3><p class="hint">Sert à calculer « il y a … » et les statuts. Avec un export ancien, « aujourd'hui » ferait paraître tout le parc inactif.</p>
+      <label class="radio"><input type="radio" name="ref" value="file" ${s.refMode === 'file' ? 'checked' : ''}><span><b>Date de l'export</b> — la connexion la plus récente du fichier${FILE_REF ? ` (${fmtDT(FILE_REF)})` : ''}</span></label>
+      <label class="radio"><input type="radio" name="ref" value="today" ${s.refMode === 'today' ? 'checked' : ''}><span><b>Aujourd'hui</b> (${fmtDT(new Date())})</span></label></section>
+    ${d ? `<section><h3>Données</h3><p class="hint">${esc(d.fileName)}${d.sheetName ? ' · feuille « ' + esc(d.sheetName) + ' »' : ''} · ${fmtN(ROWS.length)} lignes · ${d.source === 'embedded' ? 'intégrées au fichier HTML' : 'importées le ' + fmtDT(new Date(d.importedAt)) + ', mémorisées dans ce navigateur'}</p>
+      <details><summary class="link" style="cursor:pointer">Correspondance des colonnes (${Object.keys(d.map).length}/${FIELDS.length} reconnues)</summary><table class="map-tbl">${mapRows}</table></details>
+      <div class="row-btns"><button class="btn primary" data-act="import">${ic('upload')}Importer un autre fichier</button>
+      ${stored ? `<button class="btn ghost" data-act="forget">${ic('trash')}${embedded ? 'Revenir aux données intégrées' : 'Effacer les données de ce navigateur'}</button>` : ''}</div></section>` : ''}
+    <section><h3>Confidentialité</h3><p class="hint" style="margin:0">Le fichier est lu et analysé uniquement dans votre navigateur. Rien n'est envoyé sur Internet ; les données importées sont mémorisées localement (stockage du navigateur) pour la prochaine ouverture.</p></section>
+  </div>`;
+  dlg.showModal();
+}
+function readSettings() {
+  let t1 = Math.max(0, parseInt($('#s-t1').value, 10) || 0);
+  let t2 = Math.max(t1 + 1, parseInt($('#s-t2').value, 10) || t1 + 1);
+  let t3 = Math.max(t2 + 1, parseInt($('#s-t3').value, 10) || t2 + 1);
+  const refMode = ($('input[name="ref"]:checked') || {}).value || 'file';
+  state.settings = {t1, t2, t3, refMode};
+  $('#s-t1').value = t1; $('#s-t2').value = t2; $('#s-t3').value = t3;
+  derive(); update();
+}
+function openHelp() {
+  const ex = [
+    ['honeywell vendix', 'Plusieurs mots : tous doivent être trouvés (ordre libre, accents et tirets ignorés)'],
+    ['pcdupont', 'Fonctionne aussi sans tiret ni espace : trouve PC-DUPONT'],
+    ['marque:samsung', 'Chercher dans un champ précis'],
+    ['app:vendix', 'Application · aussi : modele:, par:, poste:, ecrd:, appareil:, id:, type:'],
+    ['statut:dormant', 'Par activité : actif, surveiller, inactif, dormant, libre'],
+    ['jours>90', "Plus de 90 jours depuis la dernière connexion (aussi jours<7, jours>=30). Pour les connexions récentes, utilisez la barre « Dernières connexions »."],
+    ['annee:2025', "Affectées en 2025 (aussi annee>=2024)"],
+    ['alerte:doublon', "Par point d'attention"],
+    ['-samsung', 'Exclure un terme'],
+    ['"memor 20"', 'Expression exacte'],
+  ];
+  const dlg = $('#dlg-help');
+  dlg.innerHTML = `<div class="dlg-head">${ic('search')}<h2>Astuces de recherche</h2><button class="icon-btn glass" data-act="dlg-close" aria-label="Fermer">${ic('x')}</button></div>
+  <div class="dlg-body"><section><div class="help-grid">${ex.map(([c, t]) => `<button class="link" data-act="try" data-q="${esc(c)}" style="text-align:left"><code>${esc(c)}</code></button><span>${esc(t)}</span>`).join('')}</div></section>
+  <section><h3>Raccourcis clavier</h3><div class="help-grid"><code>/</code><span>ou <b>Ctrl+K</b> : aller à la recherche</span><code>↑ ↓</code><span>Parcourir les suggestions, puis <b>Entrée</b></span><code>Échap</code><span>Fermer / effacer la recherche</span><code>J K</code><span>Licence suivante / précédente dans le panneau de détail</span></div></section>
+  <section><h3>Importer</h3><p class="hint" style="margin:0">Glissez-déposez un .xlsx ou .csv n'importe où sur la page, ou copiez un tableau dans Excel et collez-le ici (Ctrl+V).</p></section></div>`;
+  dlg.showModal();
+}
+const tip = $('#tip');
+function showTip(el) {
+  const t = el.getAttribute('data-tip');
+  if (!t) return;
+  tip.textContent = t;
+  tip.classList.add('on');
+  const r = el.getBoundingClientRect(), tr = tip.getBoundingClientRect();
+  let x = r.left + r.width / 2 - tr.width / 2, y = r.top - tr.height - 8;
+  if (y < 8) y = r.bottom + 8;
+  x = Math.max(8, Math.min(innerWidth - tr.width - 8, x));
+  tip.style.left = x + 'px'; tip.style.top = y + 'px';
+}
+const hideTip = () => tip.classList.remove('on');
+
+/* =========================================================
+   État dans l'URL (#) : filtres conservés au rechargement
+   ========================================================= */
+function saveHash() {
+  const p = new URLSearchParams();
+  if (state.query.trim()) p.set('q', state.query.trim());
+  for (const [k, s] of Object.entries(state.facets)) if (s.size) p.set('f.' + k, [...s].join('|'));
+  for (const k of ['lastLogin', 'assignDate']) { const d = state.dates[k]; if (d.from || d.to) p.set('d.' + k, d.from + '~' + d.to); }
+  if (state.recent) p.set('r', state.recent);
+  if (state.tab !== 'list') p.set('t', state.tab);
+  const h = p.toString();
+  if (('#' + h) !== location.hash && !(h === '' && location.hash === '')) history.replaceState(null, '', h ? '#' + h : location.pathname + location.search);
+}
+function loadHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.has('q')) { state.query = p.get('q'); $('#q').value = state.query; }
+  for (const [k, v] of p) {
+    if (k.startsWith('f.') && FACET[k.slice(2)]) state.facets[k.slice(2)] = new Set(v.split('|'));
+    if (k.startsWith('d.') && state.dates[k.slice(2)]) { const [from, to] = v.split('~'); state.dates[k.slice(2)] = {from: from || '', to: to || ''}; }
+  }
+  if (RECENT.some(w => w.id === p.get('r'))) state.recent = p.get('r');
+  if (['analysis', 'devices'].includes(p.get('t'))) state.tab = p.get('t');
+}
+
+/* =========================================================
+   Événements
+   ========================================================= */
+document.addEventListener('click', e => {
+  for (const d of $$('details.dd[open]')) if (!d.contains(e.target)) d.removeAttribute('open');
+  const a = e.target.closest('[data-act]');
+  if (!a || a.disabled) return;
+  const act = a.dataset.act, ds = a.dataset;
+  switch (act) {
+    case 'import': $('#file').click(); break;
+    case 'theme': state.theme = {auto: 'light', light: 'dark', dark: 'auto'}[state.theme]; applyTheme(); savePrefs(); toast($('#theme-btn').title.replace(' (cliquer pour changer)', ''), 'info', 1600); break;
+    case 'settings': openSettings(); break;
+    case 'help': $('#suggest').hidden = true; openHelp(); break;
+    case 'dlg-close': a.closest('dialog').close(); break;
+    case 'try': $('#dlg-help').close(); $('#q').value = state.query = ds.q; state.tab = 'list'; update(); $('#q').focus(); break;
+    case 'clear-q': $('#q').value = state.query = ''; update(); $('#q').focus(); break;
+    case 'preset': applyPreset(ds.id); break;
+    case 'kpi': {
+      const k = KPIS.find(x => x.id === ds.id);
+      const cur = state.facets.status ? [...state.facets.status].sort().join() : '';
+      if (!k.statuses || cur === [...k.statuses].sort().join()) delete state.facets.status;
+      else setFacet('status', k.statuses);
+      state.limit = 250; update(); break;
+    }
+    case 'tab': state.tab = ds.tab; update(); break;
+    case 'facet': { const s = facetSet(ds.key); s.has(ds.val) ? s.delete(ds.val) : s.add(ds.val); state.limit = 250; update(); break; }
+    case 'facet-toggle': state.facetClosed.has(ds.key) ? state.facetClosed.delete(ds.key) : state.facetClosed.add(ds.key); renderSidebar(); savePrefs(); break;
+    case 'facet-all': state.facetAll.has(ds.key) ? state.facetAll.delete(ds.key) : state.facetAll.add(ds.key); renderSidebar(); break;
+    case 'date-preset': { const v = datePreset(ds.field, ds.p); const cur = state.dates[ds.field]; state.dates[ds.field] = JSON.stringify(cur) === JSON.stringify(v) ? {from:'', to:''} : v; update(); break; }
+    case 'chip-x': if (ds.type === 'facet') { state.facets[ds.key]?.delete(ds.val); } else if (ds.type === 'recent') state.recent = ''; else state.dates[ds.key] = {from:'', to:''}; update(); break;
+    case 'recent': {
+      state.recent = state.recent === ds.id ? '' : ds.id;
+      if (state.recent) { state.dates.lastLogin = {from:'', to:''}; state.sort = {key: 'lastLogin', dir: -1}; }
+      state.limit = 250; update(); break;
+    }
+    case 'clear-all': resetFilters(); update(); break;
+    case 'toggle-sidebar': document.body.classList.toggle('side-open'); $('#scrim').classList.toggle('on', document.body.classList.contains('side-open') || state.drawer >= 0); break;
+    case 'scrim': if (drawerOpen()) closeDrawer(); document.body.classList.remove('side-open'); $('#scrim').classList.remove('on'); break;
+    case 'sort': { const k = ds.key; state.sort = state.sort.key === k ? {key: k, dir: -state.sort.dir} : {key: k, dir: ['lastLogin', 'assignDate', 'expiry', 'flags'].includes(k) ? -1 : 1}; update({hash: false}); break; }
+    case 'view': state.view = ds.v; renderToolbar(); renderPanel(); savePrefs(); break;
+    case 'group-toggle': { const k = String(ds.key); state.collapsed.has(k) ? state.collapsed.delete(k) : state.collapsed.add(k); renderPanel(); break; }
+    case 'more': state.limit += 250; renderPanel(); break;
+    case 'devtype': {
+      const t = ds.t;
+      if (state.devTypes.has(t)) { if (state.devTypes.size > 1) state.devTypes.delete(t); } else state.devTypes.add(t);
+      state.limit = 250; if (state.drawerDev) closeDrawer(); update(); break;
+    }
+    case 'dsort': { const k = ds.key; state.devSort = state.devSort.key === k ? {key: k, dir: -state.devSort.dir} : {key: k, dir: ['lastLogin', 'lastAssign', 'apps', 'flags'].includes(k) ? -1 : 1}; update({hash: false}); break; }
+    case 'dev': openDevDrawer(ds.d); break;
+    case 'cols-reset': state.cols = new Set(COLS.filter(c => c.def).map(c => c.key)); renderToolbar(); renderList(); savePrefs(); break;
+    case 'row': openDrawer(+ds.i); break;
+    case 'drawer-close': closeDrawer(); break;
+    case 'drawer-nav': navDrawer(+ds.dir); break;
+    case 'filter-by': {
+      const k = ds.key;
+      if (FACET_FIELDS.has(k)) setFacet(k, [ds.val]);
+      else { $('#q').value = state.query = `${FIELD_PREFIX[k]}:${/\s/.test(ds.val) ? '"' + ds.val + '"' : ds.val}`; }
+      closeDrawer(); if (state.tab === 'analysis') state.tab = 'list'; update(); toast('Filtre appliqué', 'info', 1500); break;
+    }
+    case 'copy': copyText(ds.v, 'Copié dans le presse-papiers'); break;
+    case 'suggest': applySuggestion(+ds.i); break;
+    case 'chart-filter': {
+      const k = ds.key;
+      setFacet(k, [ds.val]);
+      if (ds.st) setFacet('status', [ds.st]);
+      update(); toast(`Filtre : ${FACET[k].label} = ${facetLabel(k, ds.val)}${ds.st ? ' · ' + STATUS[ds.st].label : ''}`, 'info', 2000); break;
+    }
+    case 'insight': setFacet(ds.k, JSON.parse(ds.v)); state.tab = 'list'; update(); window.scrollTo({top: $('.tabs').offsetTop - 10, behavior: REDUCED ? 'auto' : 'smooth'}); break;
+    case 'flag-show': setFacet('flags', [ds.flag]); state.tab = 'list'; update(); window.scrollTo({top: $('.tabs').offsetTop - 10, behavior: REDUCED ? 'auto' : 'smooth'}); break;
+    case 'export-xlsx': a.closest('details').removeAttribute('open'); exportXlsx(); break;
+    case 'export-csv': a.closest('details').removeAttribute('open'); { const x = exportSet(); download(new Blob(['﻿' + delimited(';')], {type: 'text/csv;charset=utf-8'}), `${x.file}_${fileStamp()}.csv`); toast(`${plural(x.list.length, x.one, x.many)} en CSV`); } break;
+    case 'copy-tsv': a.closest('details').removeAttribute('open'); copyText(delimited('\t'), `${plural(exportSet().list.length, 'ligne copiée', 'lignes copiées')} : collez-les dans Excel`); break;
+    case 'forget': LS.del(K_DATA); $('#dlg-settings').close(); boot(true); toast('Données du navigateur effacées', 'info'); break;
+  }
+});
+document.addEventListener('keydown', e => {
+  const tgt = e.target;
+  const typing = tgt.matches && tgt.matches('input,textarea,select');
+  if (tgt.matches && tgt.matches('[data-act="row"]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDrawer(+tgt.dataset.i); return; }
+  if (tgt.matches && tgt.matches('[data-act="dev"]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDevDrawer(tgt.dataset.d); return; }
+  if (tgt.classList && tgt.classList.contains('dropzone') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); $('#file').click(); return; }
+  if ((e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
+    if (state.data && !$('dialog[open]')) { e.preventDefault(); if (drawerOpen()) closeDrawer(); $('#q').focus(); $('#q').select(); }
+    return;
+  }
+  if (e.key === 'Escape') {
+    if ($('dialog[open]')) return;
+    if (drawerOpen()) { closeDrawer(); return; }
+    if (document.body.classList.contains('side-open')) { document.body.classList.remove('side-open'); $('#scrim').classList.remove('on'); return; }
+  }
+  if (drawerOpen() && !typing && !$('dialog[open]')) {
+    if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); navDrawer(1); }
+    if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); navDrawer(-1); }
+  }
+});
+let qTimer;
+const qInput = $('#q');
+qInput.addEventListener('input', () => {
+  state.query = qInput.value;
+  sugActive = -1;
+  renderSuggest();
+  $('#clear-q').hidden = !state.query;
+  clearTimeout(qTimer);
+  qTimer = setTimeout(() => { state.limit = 250; update(); }, 70);
+});
+qInput.addEventListener('focus', () => renderSuggest());
+qInput.addEventListener('click', () => renderSuggest());
+qInput.addEventListener('blur', () => setTimeout(() => { if (!$('#search-box').contains(document.activeElement)) { $('#suggest').hidden = true; qInput.setAttribute('aria-expanded', 'false'); } pushRecent(state.query); }, 150));
+qInput.addEventListener('keydown', e => {
+  const open = !$('#suggest').hidden && SUG.length;
+  if (e.key === 'ArrowDown' && open) { e.preventDefault(); sugActive = (sugActive + 1) % SUG.length; renderSuggest(); $('#sg-' + sugActive)?.scrollIntoView({block: 'nearest'}); }
+  else if (e.key === 'ArrowUp' && open) { e.preventDefault(); sugActive = sugActive <= 0 ? SUG.length - 1 : sugActive - 1; renderSuggest(); $('#sg-' + sugActive)?.scrollIntoView({block: 'nearest'}); }
+  else if ((e.key === 'Enter' || e.key === 'Tab') && open && sugActive >= 0) { e.preventDefault(); applySuggestion(sugActive); }
+  else if (e.key === 'Enter') { e.preventDefault(); clearTimeout(qTimer); state.query = qInput.value; pushRecent(state.query); $('#suggest').hidden = true; state.limit = 250; update(); }
+  else if (e.key === 'Escape') {
+    e.preventDefault();
+    if (open) { $('#suggest').hidden = true; SUG = []; }
+    else if (qInput.value) { qInput.value = state.query = ''; update(); }
+    else qInput.blur();
+  }
+});
+$('#search-box').addEventListener('mousedown', e => { if (e.target.closest('.sg, .sg-tip')) e.preventDefault(); });
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.fsearch) { state.facetSearch[t.dataset.fsearch] = t.value; renderSidebar(); }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.date) { const [k, side] = t.dataset.date.split('.'); state.dates[k][side] = t.value; if (k === 'lastLogin') state.recent = ''; update(); }
+  else if (t.dataset.col) { t.checked ? state.cols.add(t.dataset.col) : state.cols.delete(t.dataset.col); renderPanel(); savePrefs(); }
+  else if (t.id === 'groupby') { state.groupBy = t.value; state.collapsed.clear(); renderPanel(); savePrefs(); }
+  else if (t.id === 'file') { handleFile(t.files[0]); t.value = ''; }
+  else if (t.closest && t.closest('#dlg-settings') && (t.id.startsWith('s-t') || t.name === 'ref')) readSettings();
+});
+document.addEventListener('mouseover', e => { const el = e.target.closest('[data-tip]'); if (el) showTip(el); });
+document.addEventListener('mouseout', e => { const el = e.target.closest('[data-tip]'); if (el && !el.contains(e.relatedTarget)) hideTip(); });
+document.addEventListener('focusin', e => { const el = e.target.closest && e.target.closest('[data-tip]'); if (el) showTip(el); else hideTip(); });
+addEventListener('scroll', hideTip, {passive: true, capture: true});
+let lastW = innerWidth;
+addEventListener('resize', () => { if ((lastW < 720) !== (innerWidth < 720) && state.data) { renderToolbar(); renderPanel(); } lastW = innerWidth; });
+
+// Glisser-déposer et collage depuis Excel
+let dragDepth = 0;
+const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+addEventListener('dragenter', e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; $('#drop').classList.add('on'); });
+addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener('dragleave', e => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('#drop').classList.remove('on'); });
+addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; $('#drop').classList.remove('on'); handleFile(e.dataTransfer.files[0]); });
+document.addEventListener('paste', e => {
+  if (e.target.matches && e.target.matches('input,textarea')) return;
+  const text = e.clipboardData && e.clipboardData.getData('text/plain');
+  if (!text || !text.includes('\t') || !/\n/.test(text.trim())) return;
+  e.preventDefault();
+  try { ingestTable(parseDelimited(text), {fileName: 'Collage depuis Excel', persist: true}); }
+  catch (err) { toast(err.message, 'err', 6000); }
+});
+
+/* =========================================================
+   Démarrage
+   ========================================================= */
+function embeddedPayload() {
+  const el = $('#donnees-integrees');
+  const b64 = el ? el.textContent.trim() : '';
+  return b64 ? {b64, name: el.dataset.name || 'Licences_PDA.xlsx'} : null;
+}
+async function boot(skipHash) {
+  applyTheme();
+  const stored = LS.get(K_DATA, null);
+  try {
+    if (stored && stored.data) {
+      setData(stored, {hash: false});
+    } else if (embeddedPayload()) {
+      const {b64, name} = embeddedPayload();
+      const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      await loadBuffer(bin.buffer, name, {persist: false, source: 'embedded', silent: true, hash: false});
+    } else {
+      state.data = null; ROWS = [];
+      update();
+      return;
+    }
+  } catch (err) {
+    console.error(err);
+    LS.del(K_DATA);
+    state.data = null; ROWS = [];
+    update();
+    toast('Impossible de relire les données : ' + err.message, 'err', 7000);
+    return;
+  }
+  if (!skipHash) { loadHash(); update({hash: false}); } else saveHash();
+}
+boot();
+})();
+</script>
+</body>
+</html>
