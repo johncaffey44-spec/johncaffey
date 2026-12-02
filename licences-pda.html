@@ -223,6 +223,23 @@ mark{background:var(--mark);color:inherit;border-radius:3px;padding:0 1px}
 
 /* puces de filtres actifs */
 .chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+/* barre « Dernières connexions » */
+.recent-bar{position:relative;overflow:hidden;display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;margin-bottom:12px;padding:10px 12px 10px 16px;border-radius:var(--r);background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow)}
+.recent-bar::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:linear-gradient(180deg,#34d399,#4f46e5,#0891b2)}
+.rb-title{display:flex;align-items:center;gap:10px;min-width:0}
+.rb-title .ic{width:36px;height:36px;flex:none;border-radius:11px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#34d399,#0891b2);box-shadow:0 6px 16px rgba(8,145,178,.3)}
+.rb-title b{display:block;font-size:14.5px}
+.rb-title small{display:block;font-size:12px;color:var(--ink-3)}
+.rb-chips{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.rc{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 5px 0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2);font-size:13px;font-weight:600;color:var(--ink-2);white-space:nowrap;transition:background .15s,color .15s,border-color .15s,box-shadow .15s}
+.rc:hover{border-color:var(--line-2);color:var(--ink)}
+.rc .n{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 7px;border-radius:999px;background:var(--surface-3);color:var(--ink-2);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.rc.on{color:#fff;background:var(--g-brand);border-color:transparent;box-shadow:0 6px 16px rgba(79,70,229,.3)}
+.rc.on .n{background:rgba(255,255,255,.22);color:#fff}
+.rc.zero:not(.on){opacity:.55}
+.live{display:inline-block;width:8px;height:8px;flex:none;border-radius:50%;background:var(--st-good);animation:pulse 1.8s ease-out infinite;vertical-align:middle}
+.when .live,.lic .live{margin-right:6px}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(10,172,35,.55)}100%{box-shadow:0 0 0 7px rgba(10,172,35,0)}}
 .chips:empty{display:none}
 .chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 4px 0 11px;border-radius:999px;font-size:12.5px;font-weight:600;background:var(--accent-soft);color:var(--accent-ink);border:1px solid color-mix(in srgb,var(--accent) 25%,transparent)}
 .chip .k{opacity:.75;font-weight:500}
@@ -503,6 +520,8 @@ dialog::backdrop{background:rgba(8,10,30,.5);backdrop-filter:blur(4px)}
   .steps{grid-template-columns:1fr}
   .count b{font-size:18px}
   .tools .sel span.lbl{display:none}
+  .rb-chips{flex-wrap:nowrap;overflow-x:auto;margin:0 -12px 0 0;padding-right:12px;width:calc(100% + 12px);scrollbar-width:none}
+  .rc{flex:none}
   .seg-ctl{display:none}
   .sr{grid-template-columns:minmax(70px,110px) minmax(0,1fr) 36px}
 }
@@ -615,12 +634,13 @@ dialog::backdrop{background:rgba(8,10,30,.5);backdrop-filter:blur(4px)}
 
     <div class="tabs" role="tablist" aria-label="Vues">
       <button class="tab" role="tab" data-act="tab" data-tab="list" id="tab-list"><svg class="i sm"><use href="#i-list"/></svg>Licences <span class="cnt" id="tab-list-n">0</span></button>
-      <button class="tab" role="tab" data-act="tab" data-tab="analysis" id="tab-analysis"><svg class="i sm"><use href="#i-chart"/></svg>Analyse<span class="m-hide">&nbsp;&amp; alertes</span> <span class="cnt" id="tab-an-n">0</span></button>
+      <button class="tab" role="tab" data-act="tab" data-tab="analysis" id="tab-analysis"><svg class="i sm"><use href="#i-chart"/></svg>Analyse<span class="m-hide">&amp; alertes</span> <span class="cnt" id="tab-an-n">0</span></button>
     </div>
 
     <div class="layout">
       <aside class="sidebar" id="sidebar" aria-label="Filtres"></aside>
       <section style="min-width:0">
+        <div class="recent-bar" id="recent-bar" hidden></div>
         <div class="chips" id="chips"></div>
         <div class="toolbar">
           <button class="btn ghost only-narrow" data-act="toggle-sidebar"><svg class="i"><use href="#i-filter"/></svg>Filtres <span class="badge" id="filter-badge" hidden></span></button>
@@ -629,6 +649,7 @@ dialog::backdrop{background:rgba(8,10,30,.5);backdrop-filter:blur(4px)}
             <label class="sel" title="Regrouper"><svg class="i sm"><use href="#i-layers"/></svg><span class="sr-only">Regrouper par</span>
               <select id="groupby">
                 <option value="">Sans regroupement</option>
+                <option value="period">Par période de connexion</option>
                 <option value="status">Par activité</option>
                 <option value="app">Par application</option>
                 <option value="brand">Par marque</option>
@@ -848,6 +869,7 @@ const state = {
   query: '',
   facets: {},
   dates: {lastLogin: {from:'', to:''}, assignDate: {from:'', to:''}},
+  recent: '',
   sort: prefs.sort || {key:'lastLogin', dir:-1},
   groupBy: prefs.groupBy || '',
   view: prefs.view || 'auto',
@@ -867,7 +889,43 @@ function savePrefs() {
 }
 
 let ROWS = [], REF = new Date(), FILE_REF = null, VALUES = {}, MAPPED = new Set();
-let TERMS = [], NEEDLES = [], BASE = [], FILTERED = [], SORTED = [], COUNTS = {}, KPIBASE = [];
+let TERMS = [], NEEDLES = [], BASE = [], FILTERED = [], SORTED = [], COUNTS = {}, KPIBASE = [], RECENT_COUNTS = {};
+
+/* ---------- fenêtres « Dernières connexions » (précision à la minute, relatives à la date de référence) ---------- */
+const RECENT = [
+  {id:'1h',    label:'Dernière heure', ms: 3600e3},
+  {id:'today', label:"Aujourd'hui"},
+  {id:'24h',   label:'24 heures',      ms: DAY},
+  {id:'7d',    label:'7 jours',        ms: 7 * DAY},
+  {id:'30d',   label:'30 jours',       ms: 30 * DAY},
+];
+const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const todayLabel = () => state.settings.refMode === 'today' ? "Aujourd'hui" : `Le ${fmtDate(REF).slice(0, 5)}`;
+const recentLabel = id => id === 'today' ? todayLabel() : (RECENT.find(w => w.id === id) || {}).label || '';
+function recentTest(id) {
+  const ref = +REF, sod = +startOfDay(REF), w = RECENT.find(x => x.id === id);
+  if (!w) return () => true;
+  if (id === 'today') return r => !!r.lastLogin && +r.lastLogin >= sod;
+  return r => !!r.lastLogin && ref - r.lastLogin <= w.ms;
+}
+const isLive = d => d && +REF - d <= 3600e3 && +REF - d >= 0;
+const liveDot = d => isLive(d) ? '<span class="live" title="Connexion dans la dernière heure"></span>' : '';
+/* regroupement par période de connexion (périodes disjointes, dans l'ordre chronologique) */
+const PERIOD_ORDER = ['p1h', 'ptoday', 'pyest', 'p7', 'p30', 'p90', 'pold', 'pnever', 'pnodev'];
+function periodLabel(k) {
+  const live = state.settings.refMode === 'today';
+  return {p1h:'Dernière heure', ptoday: live ? "Plus tôt aujourd'hui" : `Plus tôt le ${fmtDate(REF).slice(0, 5)}`, pyest: live ? 'Hier' : 'La veille',
+    p7:'Il y a 2 à 7 jours', p30:'Il y a 8 à 30 jours', p90:'Il y a 31 à 90 jours', pold:'Plus de 90 jours', pnever:'Jamais connecté', pnodev:'Sans appareil'}[k] || k;
+}
+function periodOf(r) {
+  if (!r.device) return 'pnodev';
+  if (!r.lastLogin) return 'pnever';
+  const d = REF - r.lastLogin, sod = startOfDay(REF);
+  if (d <= 3600e3) return 'p1h';
+  if (r.lastLogin >= sod) return 'ptoday';
+  if (r.lastLogin >= new Date(sod.getFullYear(), sod.getMonth(), sod.getDate() - 1)) return 'pyest';
+  return d <= 7 * DAY ? 'p7' : d <= 30 * DAY ? 'p30' : d <= 90 * DAY ? 'p90' : 'pold';
+}
 
 /* =========================================================
    Lecture des fichiers : .xlsx (zip + XML), .csv / .tsv
@@ -1278,7 +1336,9 @@ function compute() {
     return true;
   });
   const active = FACETS.map(f => f.key).filter(k => state.facets[k] && state.facets[k].size);
+  const rt = state.recent ? recentTest(state.recent) : null;
   const pass = (r, except) => {
+    if (rt && except !== 'recent' && !rt(r)) return false;
     for (const k of active) { if (k === except) continue; const s = state.facets[k]; if (!fv(r, k).some(v => s.has(v))) return false; }
     return true;
   };
@@ -1290,6 +1350,9 @@ function compute() {
     COUNTS[f.key] = m;
   }
   KPIBASE = BASE.filter(r => pass(r, 'status'));
+  const rb = BASE.filter(r => pass(r, 'recent'));
+  RECENT_COUNTS = {'': rb.length};
+  for (const w of RECENT) { const t = recentTest(w.id); RECENT_COUNTS[w.id] = rb.filter(t).length; }
   SORTED = sortRows(FILTERED);
 }
 const SORTERS = {
@@ -1312,8 +1375,9 @@ function setFacet(k, vals) { state.facets[k] = new Set(vals.map(String)); }
 function resetFilters() {
   state.facets = {}; state.query = ''; $('#q').value = '';
   state.dates = {lastLogin:{from:'',to:''}, assignDate:{from:'',to:''}};
+  state.recent = '';
 }
-const activeFilterCount = () => Object.values(state.facets).reduce((a, s) => a + s.size, 0) +
+const activeFilterCount = () => Object.values(state.facets).reduce((a, s) => a + s.size, 0) + (state.recent ? 1 : 0) +
   Object.values(state.dates).filter(d => d.from || d.to).length + (state.query.trim() ? 1 : 0);
 function facetLabel(k, v) {
   if (v === EMPTY) return k === 'flags' ? 'Aucune alerte' : 'Non renseigné';
@@ -1330,16 +1394,16 @@ const PRESETS = [
   {id:'recup',  label:'Licences à récupérer',    icon:'moon',     apply(){ setFacet('status', RECUP); }},
   {id:'free',   label:'Licences libres',         icon:'unlock',   apply(){ setFacet('status', ['libre']); }},
   {id:'alerts', label:"Points d'attention",      icon:'alert',    apply(){ setFacet('flags', FLAG_ORDER.filter(k => FLAGS[k].sev !== 'info')); }},
-  {id:'today',  label:'Connectées le jour J',    icon:'bolt',     apply(){ const d = isoDay(REF); state.dates.lastLogin = {from:d, to:d}; }},
+  {id:'today',  label:'Connectées le jour J',    icon:'bolt',     apply(){ state.recent = 'today'; }},
   {id:'recent', label:'Affectées ces 30 jours',  icon:'calendar', apply(){ state.dates.assignDate = {from: isoDay(new Date(+REF - 30 * DAY)), to:''}; }},
 ];
-const filterSig = () => JSON.stringify([state.query.trim(), Object.entries(state.facets).filter(([, s]) => s.size).map(([k, s]) => [k, [...s].sort()]).sort(), state.dates]);
+const filterSig = () => JSON.stringify([state.query.trim(), Object.entries(state.facets).filter(([, s]) => s.size).map(([k, s]) => [k, [...s].sort()]).sort(), state.dates, state.recent]);
 function presetSig(p) {
-  const saved = {f: state.facets, d: state.dates, q: state.query};
-  state.facets = {}; state.dates = {lastLogin:{from:'',to:''}, assignDate:{from:'',to:''}}; state.query = '';
+  const saved = {f: state.facets, d: state.dates, q: state.query, r: state.recent};
+  state.facets = {}; state.dates = {lastLogin:{from:'',to:''}, assignDate:{from:'',to:''}}; state.query = ''; state.recent = '';
   p.apply();
   const sig = filterSig();
-  state.facets = saved.f; state.dates = saved.d; state.query = saved.q;
+  state.facets = saved.f; state.dates = saved.d; state.query = saved.q; state.recent = saved.r;
   return sig;
 }
 function applyPreset(id) {
@@ -1347,6 +1411,7 @@ function applyPreset(id) {
   const wasOn = presetSig(p) === filterSig();
   resetFilters();
   if (!wasOn) p.apply();
+  if (state.recent) state.sort = {key: 'lastLogin', dir: -1};
   state.limit = 250;
   update();
 }
@@ -1379,6 +1444,7 @@ function update(opts = {}) {
   renderKpis();
   renderPresets();
   renderSidebar();
+  renderRecent();
   renderChips();
   renderTabs();
   renderToolbar();
@@ -1504,10 +1570,10 @@ function renderSidebar() {
     const d = state.dates[k];
     const cur = JSON.stringify(d);
     return `<div class="facet"><div class="fhead">${ic('calendar', 'xs')}${label}</div>
-      <div class="dpresets">${presets.map(p => { const v = datePreset(k, p.id); return `<button class="dp ${JSON.stringify(v) === cur ? 'on' : ''}" data-act="date-preset" data-field="${k}" data-p="${p.id}">${p.label}</button>`; }).join('')}</div>
+      ${presets.length ? `<div class="dpresets">${presets.map(p => { const v = datePreset(k, p.id); return `<button class="dp ${JSON.stringify(v) === cur ? 'on' : ''}" data-act="date-preset" data-field="${k}" data-p="${p.id}">${p.label}</button>`; }).join('')}</div>` : ''}
       <div class="drange"><label>Du<input type="date" data-date="${k}.from" value="${d.from}"></label><label>Au<input type="date" data-date="${k}.to" value="${d.to}"></label></div></div>`;
   };
-  html += dateBlock('lastLogin', 'Dernière connexion', [{id:'d1', label:'Jour J'}, {id:'d7', label:'≤ 7 j'}, {id:'d30', label:'≤ 30 j'}, {id:'o90', label:'> 90 j'}, {id:'o365', label:'> 1 an'}]);
+  html += dateBlock('lastLogin', 'Dernière connexion (plage)', []);
   html += dateBlock('assignDate', "Date d'affectation", [{id:'d30', label:'≤ 30 j'}, {id:'d365', label:'≤ 1 an'}, {id:'o365', label:'> 1 an'}]);
   sb.innerHTML = html;
   sb.scrollTop = scroll;
@@ -1526,6 +1592,20 @@ function datePreset(field, id) {
   return {from: '', to: ''};
 }
 
+function renderRecent() {
+  const el = $('#recent-bar');
+  if (!MAPPED.has('lastLogin')) { el.hidden = true; return; }
+  el.hidden = false;
+  const items = [{id: '', label: 'Toutes'}].concat(RECENT.map(w => ({id: w.id, label: recentLabel(w.id)})));
+  el.innerHTML = `<div class="rb-title"><span class="ic">${ic('bolt')}</span><div><b>Dernières connexions</b><small>${state.settings.refMode === 'file' ? `par rapport au ${fmtDT(REF)} (date de l'export)` : `par rapport à maintenant (${fmtDT(REF)})`}</small></div></div>
+    <div class="rb-chips" role="group" aria-label="Filtrer par dernière connexion">${items.map(it => {
+      const on = state.recent === it.id, n = RECENT_COUNTS[it.id] || 0;
+      const span = {'1h': 'la dernière heure', '24h': 'les 24 heures', '7d': 'les 7 jours', '30d': 'les 30 jours'}[it.id];
+      const tip = it.id === '' ? 'Toutes les licences, quelle que soit la dernière connexion' : it.id === 'today' ? `Appareils connectés depuis le ${fmtDate(REF)} à 00:00` : `Appareils connectés dans ${span} avant le ${fmtDT(REF)}`;
+      return `<button class="rc ${on ? 'on' : ''} ${n ? '' : 'zero'}" data-act="recent" data-id="${it.id}" aria-pressed="${on}" data-tip="${esc(tip)}">${it.id === '1h' ? '<span class="live" aria-hidden="true"></span>' : ''}${esc(it.label)}<span class="n">${fmtN(n)}</span></button>`;
+    }).join('')}</div>`;
+}
+
 function renderChips() {
   const chips = [];
   for (const f of FACETS) {
@@ -1539,6 +1619,7 @@ function renderChips() {
     const lbl = d.from && d.to ? (d.from === d.to ? `le ${fmtDate(new Date(d.from + 'T00:00'))}` : `du ${fmtDate(new Date(d.from + 'T00:00'))} au ${fmtDate(new Date(d.to + 'T00:00'))}`) : d.from ? `depuis le ${fmtDate(new Date(d.from + 'T00:00'))}` : `jusqu'au ${fmtDate(new Date(d.to + 'T00:00'))}`;
     chips.push(`<span class="chip"><span class="k">${FIELD[k].label} :</span>${lbl}<button data-act="chip-x" data-type="date" data-key="${k}" aria-label="Retirer ce filtre">${ic('x', 'xs')}</button></span>`);
   }
+  if (state.recent) chips.unshift(`<span class="chip"><span class="k">Dernière connexion :</span>${esc(recentLabel(state.recent).toLowerCase())}<button data-act="chip-x" data-type="recent" aria-label="Retirer ce filtre">${ic('x', 'xs')}</button></span>`);
   if (chips.length > 1) chips.push('<button class="link" data-act="clear-all">Tout effacer</button>');
   $('#chips').innerHTML = chips.join('');
   const n = activeFilterCount();
@@ -1564,7 +1645,7 @@ function cell(c, r) {
     case 'status': return badge(r.status);
     case 'app': return r.app ? `<span class="app-pill">${hl(r.app).replace(/_/g, '_<wbr>')}</span>` : dash;
     case 'device': return r.device ? `<div class="dev"><span class="mono">${hl(r.device)}</span><small>${hl([r.brand, r.model].filter(Boolean).join(' · '))}</small></div>` : '<span class="muted">Aucun appareil</span>';
-    case 'lastLogin': return r.lastLogin ? `<div class="when"><span>${relTime(r.lastLogin, REF)}</span><small>${fmtDT(r.lastLogin)}</small>${r.lastOp && !state.cols.has('lastOp') ? `<small>ECRD <span class="mono">${hl(r.lastOp)}</span></small>` : ''}</div>` : dash;
+    case 'lastLogin': return r.lastLogin ? `<div class="when"><span>${liveDot(r.lastLogin)}${relTime(r.lastLogin, REF)}</span><small>${fmtDT(r.lastLogin)}</small>${r.lastOp && !state.cols.has('lastOp') ? `<small>ECRD <span class="mono">${hl(r.lastOp)}</span></small>` : ''}</div>` : dash;
     case 'assignDate': return r.assignDate ? `<div class="when"><span class="num">${fmtDate(r.assignDate)}</span><small>${relTime(r.assignDate, REF)}</small></div>` : dash;
     case 'expiry': return r.expiry ? `<span class="num">${fmtDate(r.expiry)}</span>` : dash;
     case 'lastOp': return r.lastOp ? `<span class="mono">${hl(r.lastOp)}</span>` : dash;
@@ -1579,13 +1660,14 @@ function groupsOf(list) {
   const g = state.groupBy;
   if (!g) return [{key: null, rows: list}];
   const m = new Map();
-  for (const r of list) { const k = g === 'status' ? r.status : (r[g] ?? EMPTY); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }
+  for (const r of list) { const k = g === 'status' ? r.status : g === 'period' ? periodOf(r) : (r[g] ?? EMPTY); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }
   const arr = [...m.entries()].map(([key, rows]) => ({key, rows}));
   if (g === 'status') arr.sort((a, b) => ST_ORDER.indexOf(a.key) - ST_ORDER.indexOf(b.key));
+  else if (g === 'period') arr.sort((a, b) => PERIOD_ORDER.indexOf(a.key) - PERIOD_ORDER.indexOf(b.key));
   else arr.sort((a, b) => (a.key === EMPTY) - (b.key === EMPTY) || b.rows.length - a.rows.length || collator.compare(String(a.key), String(b.key)));
   return arr;
 }
-const groupLabel = k => state.groupBy === 'status' ? STATUS[k].label : k === EMPTY ? 'Non renseigné' : k;
+const groupLabel = k => state.groupBy === 'status' ? STATUS[k].label : state.groupBy === 'period' ? periodLabel(k) : k === EMPTY ? 'Non renseigné' : k;
 
 function renderList() {
   const panel = $('#panel-list');
@@ -1635,7 +1717,7 @@ function renderList() {
           <div class="lic-dev mono">${r.device ? hl(r.device) : '<span class="muted">Aucun appareil</span>'}</div>
           <div class="lic-model">${hl([r.brand, r.model].filter(Boolean).join(' · ')) || '&nbsp;'}</div>
           <dl>
-            <div><dt>Dernière connexion</dt><dd>${r.lastLogin ? relTime(r.lastLogin, REF) : '—'}</dd></div>
+            <div><dt>Dernière connexion</dt><dd>${r.lastLogin ? liveDot(r.lastLogin) + relTime(r.lastLogin, REF) : '—'}</dd></div>
             <div><dt>Dernier ECRD</dt><dd class="mono">${hl(r.lastOp || '—')}</dd></div>
             <div><dt>Affectée le</dt><dd>${r.assignDate ? fmtDate(r.assignDate) : '—'}</dd></div>
             <div><dt>Par</dt><dd>${hl(r.assignedBy || '—')}</dd></div>
@@ -2082,7 +2164,7 @@ function openHelp() {
     ['marque:samsung', 'Chercher dans un champ précis'],
     ['app:vendix', 'Application · aussi : modele:, par:, poste:, ecrd:, appareil:, id:, type:'],
     ['statut:dormant', 'Par activité : actif, surveiller, inactif, dormant, libre'],
-    ['jours>90', "Plus de 90 jours depuis la dernière connexion (aussi jours<7, jours>=30)"],
+    ['jours>90', "Plus de 90 jours depuis la dernière connexion (aussi jours<7, jours>=30). Pour les connexions récentes, utilisez la barre « Dernières connexions »."],
     ['annee:2025', "Affectées en 2025 (aussi annee>=2024)"],
     ['alerte:doublon', "Par point d'attention"],
     ['-samsung', 'Exclure un terme'],
@@ -2117,6 +2199,7 @@ function saveHash() {
   if (state.query.trim()) p.set('q', state.query.trim());
   for (const [k, s] of Object.entries(state.facets)) if (s.size) p.set('f.' + k, [...s].join('|'));
   for (const k of ['lastLogin', 'assignDate']) { const d = state.dates[k]; if (d.from || d.to) p.set('d.' + k, d.from + '~' + d.to); }
+  if (state.recent) p.set('r', state.recent);
   if (state.tab !== 'list') p.set('t', state.tab);
   const h = p.toString();
   if (('#' + h) !== location.hash && !(h === '' && location.hash === '')) history.replaceState(null, '', h ? '#' + h : location.pathname + location.search);
@@ -2128,6 +2211,7 @@ function loadHash() {
     if (k.startsWith('f.') && FACET[k.slice(2)]) state.facets[k.slice(2)] = new Set(v.split('|'));
     if (k.startsWith('d.') && state.dates[k.slice(2)]) { const [from, to] = v.split('~'); state.dates[k.slice(2)] = {from: from || '', to: to || ''}; }
   }
+  if (RECENT.some(w => w.id === p.get('r'))) state.recent = p.get('r');
   if (p.get('t') === 'analysis') state.tab = 'analysis';
 }
 
@@ -2160,7 +2244,12 @@ document.addEventListener('click', e => {
     case 'facet-toggle': state.facetClosed.has(ds.key) ? state.facetClosed.delete(ds.key) : state.facetClosed.add(ds.key); renderSidebar(); savePrefs(); break;
     case 'facet-all': state.facetAll.has(ds.key) ? state.facetAll.delete(ds.key) : state.facetAll.add(ds.key); renderSidebar(); break;
     case 'date-preset': { const v = datePreset(ds.field, ds.p); const cur = state.dates[ds.field]; state.dates[ds.field] = JSON.stringify(cur) === JSON.stringify(v) ? {from:'', to:''} : v; update(); break; }
-    case 'chip-x': if (ds.type === 'facet') { state.facets[ds.key]?.delete(ds.val); } else state.dates[ds.key] = {from:'', to:''}; update(); break;
+    case 'chip-x': if (ds.type === 'facet') { state.facets[ds.key]?.delete(ds.val); } else if (ds.type === 'recent') state.recent = ''; else state.dates[ds.key] = {from:'', to:''}; update(); break;
+    case 'recent': {
+      state.recent = state.recent === ds.id ? '' : ds.id;
+      if (state.recent) { state.dates.lastLogin = {from:'', to:''}; state.sort = {key: 'lastLogin', dir: -1}; }
+      state.limit = 250; update(); break;
+    }
     case 'clear-all': resetFilters(); update(); break;
     case 'toggle-sidebar': document.body.classList.toggle('side-open'); $('#scrim').classList.toggle('on', document.body.classList.contains('side-open') || state.drawer >= 0); break;
     case 'scrim': if (state.drawer >= 0) closeDrawer(); document.body.classList.remove('side-open'); $('#scrim').classList.remove('on'); break;
@@ -2246,7 +2335,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.dataset.date) { const [k, side] = t.dataset.date.split('.'); state.dates[k][side] = t.value; update(); }
+  if (t.dataset.date) { const [k, side] = t.dataset.date.split('.'); state.dates[k][side] = t.value; if (k === 'lastLogin') state.recent = ''; update(); }
   else if (t.dataset.col) { t.checked ? state.cols.add(t.dataset.col) : state.cols.delete(t.dataset.col); renderList(); savePrefs(); }
   else if (t.id === 'groupby') { state.groupBy = t.value; state.collapsed.clear(); renderList(); savePrefs(); }
   else if (t.id === 'file') { handleFile(t.files[0]); t.value = ''; }
