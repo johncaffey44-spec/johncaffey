@@ -237,6 +237,13 @@ mark{background:var(--mark);color:inherit;border-radius:3px;padding:0 1px}
 .rc.on{color:#fff;background:var(--g-brand);border-color:transparent;box-shadow:0 6px 16px rgba(79,70,229,.3)}
 .rc.on .n{background:rgba(255,255,255,.22);color:#fff}
 .rc.zero:not(.on){opacity:.55}
+.dev-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;margin-bottom:12px}
+.dh-l{font-size:12px;font-weight:750;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-2);margin-right:2px}
+.dh-note{font-size:12.5px;color:var(--ink-3);margin-left:auto}
+#panel-devices .dev{max-width:250px}
+.rc .i{width:15px;height:15px}
+.apps{display:flex;flex-wrap:wrap;gap:4px;max-width:250px}
+.app-pill.sm{font-size:11.5px;padding:2px 7px}
 .live{display:inline-block;width:8px;height:8px;flex:none;border-radius:50%;background:var(--st-good);animation:pulse 1.8s ease-out infinite;vertical-align:middle}
 .when .live,.lic .live{margin-right:6px}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(10,172,35,.55)}100%{box-shadow:0 0 0 7px rgba(10,172,35,0)}}
@@ -522,6 +529,8 @@ dialog::backdrop{background:rgba(8,10,30,.5);backdrop-filter:blur(4px)}
   .tools .sel span.lbl{display:none}
   .rb-chips{flex-wrap:nowrap;overflow-x:auto;margin:0 -12px 0 0;padding-right:12px;width:calc(100% + 12px);scrollbar-width:none}
   .rc{flex:none}
+  .dh-note{margin-left:0;width:100%}
+  .dh-l{display:none}
   .seg-ctl{display:none}
   .sr{grid-template-columns:minmax(70px,110px) minmax(0,1fr) 36px}
 }
@@ -634,6 +643,7 @@ dialog::backdrop{background:rgba(8,10,30,.5);backdrop-filter:blur(4px)}
 
     <div class="tabs" role="tablist" aria-label="Vues">
       <button class="tab" role="tab" data-act="tab" data-tab="list" id="tab-list"><svg class="i sm"><use href="#i-list"/></svg>Licences <span class="cnt" id="tab-list-n">0</span></button>
+      <button class="tab" role="tab" data-act="tab" data-tab="devices" id="tab-devices"><svg class="i sm"><use href="#i-device"/></svg><span class="m-hide">Connexions</span> PDA <span class="cnt" id="tab-dev-n">0</span></button>
       <button class="tab" role="tab" data-act="tab" data-tab="analysis" id="tab-analysis"><svg class="i sm"><use href="#i-chart"/></svg>Analyse<span class="m-hide">&amp; alertes</span> <span class="cnt" id="tab-an-n">0</span></button>
     </div>
 
@@ -677,6 +687,7 @@ dialog::backdrop{background:rgba(8,10,30,.5);backdrop-filter:blur(4px)}
           </div>
         </div>
         <div id="panel-list"></div>
+        <div id="panel-devices" hidden></div>
         <div id="panel-analysis" hidden></div>
       </section>
     </div>
@@ -873,7 +884,10 @@ const state = {
   sort: prefs.sort || {key:'lastLogin', dir:-1},
   groupBy: prefs.groupBy || '',
   view: prefs.view || 'auto',
-  tab: 'list',
+  tab: ['list', 'devices', 'analysis'].includes(prefs.tab) ? prefs.tab : 'list',
+  devTypes: new Set(prefs.devTypes || ['pda']),
+  devSort: prefs.devSort || {key:'lastLogin', dir:-1},
+  drawerDev: null,
   limit: 250,
   cols: new Set(prefs.cols || COLS.filter(c => c.def).map(c => c.key)),
   collapsed: new Set(),
@@ -885,11 +899,55 @@ const state = {
   drawer: -1,
 };
 function savePrefs() {
-  LS.set(K_PREFS, {sort:state.sort, groupBy:state.groupBy, view:state.view, cols:[...state.cols], facetClosed:[...state.facetClosed], settings:state.settings, theme:state.theme});
+  LS.set(K_PREFS, {tab:state.tab, devTypes:[...state.devTypes], devSort:state.devSort, sort:state.sort, groupBy:state.groupBy, view:state.view, cols:[...state.cols], facetClosed:[...state.facetClosed], settings:state.settings, theme:state.theme});
 }
 
 let ROWS = [], REF = new Date(), FILE_REF = null, VALUES = {}, MAPPED = new Set();
 let TERMS = [], NEEDLES = [], BASE = [], FILTERED = [], SORTED = [], COUNTS = {}, KPIBASE = [], RECENT_COUNTS = {};
+let DEVICES = [], DEV_SORTED = [], DEV_TYPE_COUNTS = {}, RECENT_DEV_COUNTS = {}, DEV_INDEX = new Map();
+
+/* ---------- vue par appareil : une ligne par PDA (la dernière connexion est une donnée de l'appareil) ---------- */
+const DEVTYPE = {
+  pda: {label:'PDA', icon:'device', tip:"Terminaux mobiles : tout appareil qui n'est pas reconnu comme un PC"},
+  pc:  {label:'PC Windows', icon:'monitor', tip:"Marque « UWP » (application Windows) ou modèle de PC : HP ZBook, ProBook, ProDesk…"},
+};
+const PC_MODEL = /\b(hp|zbook|probook|prodesk|elitebook|elitedesk|latitude|optiplex|thinkpad|thinkcentre|surface|notebook|desktop|laptop)\b/;
+function deviceType(r) {
+  if (!r.device) return null;
+  return norm(r.brand) === 'uwp' || PC_MODEL.test(norm(r.model)) || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(r.device) ? 'pc' : 'pda';
+}
+function statusFor(device, age) {
+  const {t1, t2, t3} = state.settings;
+  if (!device) return 'libre';
+  if (age == null) return 'jamais';
+  return age <= t1 ? 'actif' : age <= t2 ? 'surveiller' : age <= t3 ? 'inactif' : 'dormant';
+}
+const activeDevTypes = () => state.devTypes.size ? state.devTypes : new Set(Object.keys(DEVTYPE));
+const devNoun = () => { const t = activeDevTypes(); return t.size > 1 ? 'appareils' : t.has('pc') ? 'PC' : 'PDA'; };
+function buildDevices(list) {
+  const m = new Map();
+  for (const r of list) {
+    if (!r.device) continue;
+    let d = m.get(r.device);
+    if (!d) { d = {device: r.device, rows: [], brand: r.brand, model: r.model, devType: r.devType, lastLogin: null, lastOp: null, lastAssign: null, assignedBy: null, host: null}; m.set(r.device, d); }
+    d.rows.push(r);
+    if (r.lastLogin && (!d.lastLogin || r.lastLogin > d.lastLogin)) { d.lastLogin = r.lastLogin; d.lastOp = r.lastOp; }
+    if (!d.lastOp && r.lastOp) d.lastOp = r.lastOp;
+    if (r.assignDate && (!d.lastAssign || r.assignDate > d.lastAssign)) { d.lastAssign = r.assignDate; d.assignedBy = r.assignedBy; d.host = r.host; }
+  }
+  let i = 0;
+  for (const d of m.values()) {
+    d._i = i++;
+    d.age = d.lastLogin ? Math.max(0, Math.floor((REF - d.lastLogin) / DAY)) : null;
+    d.status = statusFor(d.device, d.age);
+    d.apps = [...new Set(d.rows.map(r => r.app).filter(Boolean))].sort(collator.compare);
+    d.app = d.apps.join(' + ') || null;
+    d.flags = FLAG_ORDER.filter(k => d.rows.some(r => r.flags.includes(k)));
+    d.sev = d.flags.reduce((mx, k) => Math.max(mx, SEV[FLAGS[k].sev].rank), 0);
+    if (!d.assignedBy) { d.assignedBy = d.rows[0].assignedBy; d.host = d.rows[0].host; }
+  }
+  return [...m.values()];
+}
 
 /* ---------- fenêtres « Dernières connexions » (précision à la minute, relatives à la date de référence) ---------- */
 const RECENT = [
@@ -1208,7 +1266,7 @@ function setData(payload, opts = {}) {
   for (const r of rows) for (const k of ['assignDate', 'lastLogin']) if (r[k] && +r[k] > mx) mx = +r[k];
   FILE_REF = mx ? new Date(mx) : new Date();
   state.facets = {}; state.query = ''; state.dates = {lastLogin:{from:'',to:''}, assignDate:{from:'',to:''}};
-  state.drawer = -1; state.limit = 250; state.collapsed.clear();
+  state.drawer = -1; state.drawerDev = null; state.limit = 250; state.collapsed.clear();
   $('#q').value = '';
   derive();
   update({hash: opts.hash});
@@ -1229,9 +1287,8 @@ function derive() {
   for (const k of SUGGEST_FIELDS) VALUES[k] = new Map();
   for (const r of ROWS) {
     r.age = r.lastLogin ? Math.max(0, Math.floor((REF - r.lastLogin) / DAY)) : null;
-    if (!r.device) r.status = 'libre';
-    else if (r.age == null) r.status = 'jamais';
-    else r.status = r.age <= t1 ? 'actif' : r.age <= t2 ? 'surveiller' : r.age <= t3 ? 'inactif' : 'dormant';
+    r.status = statusFor(r.device, r.age);
+    r.devType = deviceType(r);
     r.assignYear = r.assignDate ? r.assignDate.getFullYear() : null;
     const f = [];
     const same = r.device ? byDevice.get(r.device) : null;
@@ -1253,6 +1310,7 @@ function derive() {
     r._a = parts.map(alnum).join('|');
     for (const k of SUGGEST_FIELDS) if (r[k]) VALUES[k].set(r[k], (VALUES[k].get(r[k]) || 0) + 1);
   }
+  DEV_INDEX = new Map(buildDevices(ROWS).map(d => [d.device, d]));
 }
 
 /* =========================================================
@@ -1354,14 +1412,29 @@ function compute() {
   RECENT_COUNTS = {'': rb.length};
   for (const w of RECENT) { const t = recentTest(w.id); RECENT_COUNTS[w.id] = rb.filter(t).length; }
   SORTED = sortRows(FILTERED);
+  const types = activeDevTypes();
+  const devAll = buildDevices(FILTERED);
+  DEV_TYPE_COUNTS = {pda: 0, pc: 0};
+  for (const d of devAll) DEV_TYPE_COUNTS[d.devType]++;
+  DEVICES = devAll.filter(d => types.has(d.devType));
+  DEV_SORTED = sortBy(DEVICES, state.devSort, DEV_SORTERS);
+  const devRb = buildDevices(rb).filter(d => types.has(d.devType));
+  RECENT_DEV_COUNTS = {'': devRb.length};
+  for (const w of RECENT) { const t = recentTest(w.id); RECENT_DEV_COUNTS[w.id] = devRb.filter(t).length; }
 }
 const SORTERS = {
   status: r => ST_ORDER.indexOf(r.status) * 1e6 + (r.age ?? 0),
   flags: r => r.sev * 100 + r.flags.length,
 };
-function sortRows(list) {
-  const {key, dir} = state.sort;
-  const get = SORTERS[key] || (r => r[key]);
+const DEV_SORTERS = {
+  status: d => ST_ORDER.indexOf(d.status) * 1e6 + (d.age ?? 0),
+  apps: d => d.rows.length,
+  flags: d => d.sev * 100 + d.flags.length,
+};
+const sortRows = list => sortBy(list, state.sort, SORTERS);
+function sortBy(list, sort, sorters) {
+  const {key, dir} = sort;
+  const get = sorters[key] || (r => r[key]);
   return [...list].sort((a, b) => {
     const x = get(a), y = get(b);
     const xn = x == null || x === '', yn = y == null || y === '';
@@ -1448,8 +1521,9 @@ function update(opts = {}) {
   renderChips();
   renderTabs();
   renderToolbar();
-  if (state.tab === 'list') renderList(); else renderAnalysis();
+  if (state.tab === 'analysis') renderAnalysis(); else renderPanel();
   if (state.drawer >= 0) renderDrawer();
+  if (state.drawerDev) renderDevDrawer();
   if (opts.hash !== false) saveHash();
   savePrefs();
 }
@@ -1512,15 +1586,18 @@ function renderPresets() {
 }
 
 function renderTabs() {
-  $('#tab-list').setAttribute('aria-selected', state.tab === 'list');
-  $('#tab-analysis').setAttribute('aria-selected', state.tab === 'analysis');
+  for (const t of ['list', 'devices', 'analysis']) $('#tab-' + t).setAttribute('aria-selected', state.tab === t);
   $('#tab-list-n').textContent = fmtN(FILTERED.length);
+  $('#tab-dev-n').textContent = fmtN(DEVICES.length);
+  $('#tab-devices').title = `${plural(DEVICES.length, 'appareil', 'appareils')} : dernière connexion de chaque ${devNoun() === 'appareils' ? 'appareil' : devNoun()}`;
+  $('#panel-devices').hidden = state.tab !== 'devices';
+  $('#dd-cols').hidden = state.tab === 'devices';
   const nAlerts = FILTERED.filter(r => r.flags.some(k => FLAGS[k].sev !== 'info')).length;
   $('#tab-an-n').textContent = fmtN(nAlerts);
   $('#tab-an-n').title = `${nAlerts} licence(s) avec un point d'attention`;
   $('#panel-list').hidden = state.tab !== 'list';
   $('#panel-analysis').hidden = state.tab !== 'analysis';
-  $('#list-tools').style.visibility = state.tab === 'list' ? '' : 'hidden';
+  $('#list-tools').style.visibility = state.tab === 'analysis' ? 'hidden' : '';
 }
 
 function renderSidebar() {
@@ -1597,9 +1674,9 @@ function renderRecent() {
   if (!MAPPED.has('lastLogin')) { el.hidden = true; return; }
   el.hidden = false;
   const items = [{id: '', label: 'Toutes'}].concat(RECENT.map(w => ({id: w.id, label: recentLabel(w.id)})));
-  el.innerHTML = `<div class="rb-title"><span class="ic">${ic('bolt')}</span><div><b>Dernières connexions</b><small>${state.settings.refMode === 'file' ? `par rapport au ${fmtDT(REF)} (date de l'export)` : `par rapport à maintenant (${fmtDT(REF)})`}</small></div></div>
+  el.innerHTML = `<div class="rb-title"><span class="ic">${ic('bolt')}</span><div><b>Dernières connexions${state.tab === 'devices' ? (devNoun() === 'appareils' ? ' des appareils' : devNoun() === 'PC' ? ' des PC' : ' des PDA') : ''}</b><small>${state.settings.refMode === 'file' ? `par rapport au ${fmtDT(REF)} (date de l'export)` : `par rapport à maintenant (${fmtDT(REF)})`}</small></div></div>
     <div class="rb-chips" role="group" aria-label="Filtrer par dernière connexion">${items.map(it => {
-      const on = state.recent === it.id, n = RECENT_COUNTS[it.id] || 0;
+      const on = state.recent === it.id, n = (state.tab === 'devices' ? RECENT_DEV_COUNTS : RECENT_COUNTS)[it.id] || 0;
       const span = {'1h': 'la dernière heure', '24h': 'les 24 heures', '7d': 'les 7 jours', '30d': 'les 30 jours'}[it.id];
       const tip = it.id === '' ? 'Toutes les licences, quelle que soit la dernière connexion' : it.id === 'today' ? `Appareils connectés depuis le ${fmtDate(REF)} à 00:00` : `Appareils connectés dans ${span} avant le ${fmtDT(REF)}`;
       return `<button class="rc ${on ? 'on' : ''} ${n ? '' : 'zero'}" data-act="recent" data-id="${it.id}" aria-pressed="${on}" data-tip="${esc(tip)}">${it.id === '1h' ? '<span class="live" aria-hidden="true"></span>' : ''}${esc(it.label)}<span class="n">${fmtN(n)}</span></button>`;
@@ -1630,8 +1707,14 @@ function renderChips() {
 
 const effectiveView = () => state.view === 'auto' ? (innerWidth < 720 ? 'cards' : 'table') : (innerWidth < 720 ? 'cards' : state.view);
 function renderToolbar() {
-  const total = ROWS.length, n = FILTERED.length;
-  $('#count').innerHTML = n === total ? `<b>${fmtN(n)}</b> licences` : `<b>${fmtN(n)}</b> sur ${fmtN(total)} licences`;
+  if (state.tab === 'devices') {
+    const types = activeDevTypes(), noun = devNoun();
+    const total = [...DEV_INDEX.values()].filter(d => types.has(d.devType)).length, n = DEVICES.length;
+    $('#count').innerHTML = n === total ? `<b>${fmtN(n)}</b> ${noun}` : `<b>${fmtN(n)}</b> sur ${fmtN(total)} ${noun}`;
+  } else {
+    const total = ROWS.length, n = FILTERED.length;
+    $('#count').innerHTML = n === total ? `<b>${fmtN(n)}</b> licences` : `<b>${fmtN(n)}</b> sur ${fmtN(total)} licences`;
+  }
   $('#groupby').value = state.groupBy;
   const v = effectiveView();
   $$('.seg-ctl button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
@@ -1734,6 +1817,75 @@ function renderList() {
 /* =========================================================
    Analyse
    ========================================================= */
+function renderPanel() { if (state.tab === 'devices') renderDevices(); else if (state.tab === 'list') renderList(); }
+
+function devCell(c, d) {
+  switch (c) {
+    case 'status': return badge(d.status);
+    case 'device': return `<div class="dev"><span class="mono">${hl(d.device)}</span><small>${activeDevTypes().size > 1 ? `<b>${esc(DEVTYPE[d.devType].label)}</b> · ` : ''}${hl([d.brand, d.model].filter(Boolean).join(' · '))}</small></div>`;
+    case 'devType': return `<span class="tag">${esc(DEVTYPE[d.devType].label)}</span>`;
+    case 'lastLogin': return d.lastLogin ? `<div class="when"><span>${liveDot(d.lastLogin)}${relTime(d.lastLogin, REF)}</span><small>${fmtDT(d.lastLogin)}</small></div>` : '<span class="muted">Jamais</span>';
+    case 'lastOp': return d.lastOp ? `<span class="mono">${hl(d.lastOp)}</span>` : dash;
+    case 'apps': return `<div class="apps">${d.apps.map(a => `<span class="app-pill sm">${hl(a).replace(/_/g, '_<wbr>')}</span>`).join('')}${d.rows.length > d.apps.length ? `<span class="muted" style="font-size:12px">×${d.rows.length}</span>` : ''}</div>`;
+    case 'lastAssign': return d.lastAssign ? `<div class="when"><span class="num">${fmtDate(d.lastAssign)}</span><small>${hl(d.assignedBy || '')}</small></div>` : dash;
+    case 'flags': return flagIcons(d);
+  }
+  return dash;
+}
+function renderDevices() {
+  const panel = $('#panel-devices');
+  const types = activeDevTypes();
+  const head = `<div class="dev-head"><span class="dh-l">Type d'appareil</span>${Object.keys(DEVTYPE).map(t => { const on = state.devTypes.has(t); return `<button class="rc ${on ? 'on' : ''} ${DEV_TYPE_COUNTS[t] ? '' : 'zero'}" data-act="devtype" data-t="${t}" aria-pressed="${on}" data-tip="${esc(DEVTYPE[t].tip)}">${ic(DEVTYPE[t].icon)}${DEVTYPE[t].label}<span class="n">${fmtN(DEV_TYPE_COUNTS[t] || 0)}</span></button>`; }).join('')}
+    <span class="dh-note">Une ligne par appareil, de la connexion la plus récente à la plus ancienne · cliquez pour voir ses licences</span></div>`;
+  if (!DEV_SORTED.length) {
+    panel.innerHTML = head + `<div class="no-res"><div class="bubble">${ic('device')}</div><h3>Aucun ${devNoun() === 'appareils' ? 'appareil' : devNoun()} ne correspond</h3><p>Retirez un filtre ou choisissez une autre période de connexion.</p><button class="btn primary" data-act="clear-all">${ic('reset')}Réinitialiser les filtres</button></div>`;
+    return;
+  }
+  const cols = [['status', 'Statut'], ['device', 'Appareil'], ['lastLogin', 'Connexion'], ['lastOp', 'ECRD'], ['apps', 'Licences'], ['lastAssign', 'Affectation'], ['flags', 'Alertes']].filter(Boolean);
+  const groups = groupsOf(DEV_SORTED);
+  let budget = state.limit, rendered = 0, html = head;
+  const grpHead = (g, collapsed, wrapTd) => { const b = `<button class="grp-btn" data-act="group-toggle" data-key="${esc(g.key)}" aria-expanded="${!collapsed}" ${wrapTd ? '' : 'style="padding-left:2px"'}>${ic('chev', 'sm')}<b>${esc(groupLabel(g.key))}</b><span class="n">${fmtN(g.rows.length)}</span>${thinBar(statusCounts(g.rows), g.rows.length)}</button>`; return wrapTd ? `<tr class="grp"><td colspan="${cols.length}">${b}</td></tr>` : `<div class="grp-title">${b}</div>`; };
+  if (effectiveView() === 'table') {
+    html += `<div class="tbl-wrap"><table><thead><tr>${cols.map(([k, l]) => {
+      const srt = state.devSort.key === k ? (state.devSort.dir > 0 ? 'ascending' : 'descending') : null;
+      return `<th ${srt ? `aria-sort="${srt}"` : ''} scope="col"><button data-act="dsort" data-key="${k}" title="Trier par ${esc(l.toLowerCase())}">${esc(l)}${ic('up', 'xs')}</button></th>`;
+    }).join('')}</tr></thead><tbody>`;
+    for (const g of groups) {
+      if (g.key !== null) { const c = state.collapsed.has(String(g.key)); html += grpHead(g, c, true); if (c) continue; }
+      for (const d of g.rows) {
+        if (budget <= 0) break;
+        budget--; rendered++;
+        html += `<tr class="row ${state.drawerDev === d.device ? 'cur' : ''}" tabindex="0" data-act="dev" data-d="${esc(d.device)}">${cols.map(([k]) => `<td>${devCell(k, d)}</td>`).join('')}</tr>`;
+      }
+    }
+    html += '</tbody></table></div>';
+  } else {
+    html += '<div class="cards">';
+    for (const g of groups) {
+      if (g.key !== null) { const c = state.collapsed.has(String(g.key)); html += grpHead(g, c, false); if (c) continue; }
+      for (const d of g.rows) {
+        if (budget <= 0) break;
+        budget--; rendered++;
+        html += `<article class="lic" tabindex="0" data-act="dev" data-d="${esc(d.device)}" style="--c:${STATUS[d.status].color}">
+          <div class="lic-top">${badge(d.status)}${d.flags.length ? flagIcons(d) : ''}</div>
+          <div class="lic-app">${hl([d.brand, d.model].filter(Boolean).join(' · ') || 'Appareil')}</div>
+          <div class="lic-dev mono">${hl(d.device)}</div>
+          <div class="lic-model">${hl(d.apps.join(' · '))}</div>
+          <dl>
+            <div><dt>Dernière connexion</dt><dd>${d.lastLogin ? liveDot(d.lastLogin) + relTime(d.lastLogin, REF) : 'Jamais'}</dd></div>
+            <div><dt>Dernier ECRD</dt><dd class="mono">${hl(d.lastOp || '—')}</dd></div>
+            <div><dt>Le</dt><dd>${d.lastLogin ? fmtDT(d.lastLogin) : '—'}</dd></div>
+            <div><dt>Licences</dt><dd>${fmtN(d.rows.length)}</dd></div>
+          </dl></article>`;
+      }
+    }
+    html += '</div>';
+  }
+  const totalVisible = groups.reduce((a, g) => a + (g.key !== null && state.collapsed.has(String(g.key)) ? 0 : g.rows.length), 0);
+  if (rendered < totalVisible) html += `<div class="load-more"><button class="btn ghost" data-act="more">${ic('chev')}Afficher ${fmtN(Math.min(250, totalVisible - rendered))} de plus (${fmtN(totalVisible - rendered)} restants)</button></div>`;
+  panel.innerHTML = html;
+}
+
 function renderAnalysis() {
   const L = FILTERED, panel = $('#panel-analysis');
   if (!L.length) { panel.innerHTML = `<div class="no-res"><div class="bubble">${ic('chart')}</div><h3>Rien à analyser</h3><p>Aucune licence ne correspond aux filtres actuels.</p><button class="btn primary" data-act="clear-all">${ic('reset')}Réinitialiser les filtres</button></div>`; return; }
@@ -1823,7 +1975,60 @@ function yearChart(L) {
 /* =========================================================
    Panneau de détail
    ========================================================= */
+const drawerOpen = () => state.drawer >= 0 || !!state.drawerDev;
+function showDrawer(sel) {
+  $('#drawer').classList.add('on');
+  $('#drawer').setAttribute('aria-hidden', 'false');
+  $('#scrim').classList.add('on');
+  $$('.row.cur').forEach(e => e.classList.remove('cur'));
+  const el = $(sel); if (el && el.matches('tr')) el.classList.add('cur');
+  setTimeout(() => { const b = $('#drawer [data-act="drawer-close"]'); if (b) b.focus({preventScroll: true}); }, 50);
+}
+function openDevDrawer(id) {
+  state.drawer = -1; state.drawerDev = id;
+  renderDevDrawer();
+  showDrawer(`[data-act="dev"][data-d="${CSS.escape(id)}"]`);
+}
+function renderDevDrawer() {
+  const full = DEV_INDEX.get(state.drawerDev);
+  if (!full) return;
+  const d = DEVICES.find(x => x.device === full.device) || full;
+  const pos = DEV_SORTED.findIndex(x => x.device === d.device);
+  const s = STATUS[d.status];
+  const copyBtn = v => v ? `<button class="icon-btn" data-act="copy" data-v="${esc(v)}" aria-label="Copier" title="Copier">${ic('copy', 'sm')}</button>` : '';
+  const age = d.age == null ? `<div class="big-age" style="--c:${s.color}"><span class="t">Aucune connexion enregistrée pour cet appareil.</span></div>`
+    : `<div class="big-age" style="--c:${s.color}"><span class="v">${liveDot(d.lastLogin)}${d.age < 1 ? relTime(d.lastLogin, REF).replace('il y a ', '') : fmtN(d.age) + ' j'}</span><span class="t">${d.age < 1 ? 'depuis la dernière connexion' : 'sans connexion au ' + fmtDate(REF)}<small>${esc(s.label)} : ${esc(statusDesc(d.status).toLowerCase())}</small></span></div>`;
+  const kv = [
+    ['Appareil', esc(d.device) + copyBtn(d.device), true], ['Type', esc(DEVTYPE[d.devType].label)], ['Marque', esc(d.brand || '—')], ['Modèle', esc(d.model || '—')],
+    ['Dernière connexion', d.lastLogin ? fmtDT(d.lastLogin) : '—'], ['Dernier ECRD', d.lastOp ? esc(d.lastOp) + copyBtn(d.lastOp) : '—', true],
+    ['Dernière affectation', d.lastAssign ? fmtDT(d.lastAssign) : '—'], ['Attribuée par', esc(d.assignedBy || '—')], ["Poste d'attribution", esc(d.host || '—')],
+  ].map(([k, v, mono]) => `<div class="k">${k}</div><div class="v ${mono ? 'mono' : ''}">${v}</div>`).join('');
+  const lic = [...full.rows].sort((a, b) => (b.assignDate || 0) - (a.assignDate || 0));
+  const quick = [['model', 'Même modèle'], ['lastOp', 'Même ECRD']].filter(([k]) => d[k])
+    .map(([k, l]) => `<button class="btn ghost" data-act="filter-by" data-key="${k}" data-val="${esc(d[k])}">${ic(FIELD_ICON[k], 'sm')}${l}</button>`).join('');
+  $('#drawer').innerHTML = `
+    <div class="dr-head">
+      <div class="dr-bar">${badge(d.status)}<span class="dr-pos">${pos >= 0 ? `${fmtN(pos + 1)} / ${fmtN(DEV_SORTED.length)}` : 'hors filtre'}</span>
+        <button class="icon-btn glass" data-act="drawer-nav" data-dir="-1" aria-label="Appareil précédent" ${pos <= 0 ? 'disabled' : ''}>${ic('chev-l')}</button>
+        <button class="icon-btn glass" data-act="drawer-nav" data-dir="1" aria-label="Appareil suivant" ${pos < 0 || pos >= DEV_SORTED.length - 1 ? 'disabled' : ''}>${ic('chev-r')}</button>
+        <button class="icon-btn glass" data-act="drawer-close" aria-label="Fermer">${ic('x')}</button></div>
+      <h2>${esc([d.brand, d.model].filter(Boolean).join(' ') || 'Appareil')}</h2>
+      <div class="mono">${esc(d.device)}</div>
+      <div class="sub">${esc(DEVTYPE[d.devType].label)} · ${plural(full.rows.length, 'licence', 'licences')}</div>
+    </div>
+    <div class="dr-body">
+      ${age}
+      <div class="dr-sec"><h4>Dernière connexion</h4><ul class="tl">
+        ${d.lastLogin ? `<li><span class="d">${fmtDT(d.lastLogin)}</span><div class="x">${d.lastOp ? "par l'ECRD <b class=\"mono\">" + esc(d.lastOp) + '</b>' : 'ECRD inconnu'} · ${relTime(d.lastLogin, REF)}</div></li>` : '<li><span class="d">Jamais connecté</span></li>'}
+        <li class="ref"><span class="d">Situation au</span> ${fmtDT(REF)}</li></ul></div>
+      <div class="dr-sec"><h4>Licences sur cet appareil (${full.rows.length})</h4>${lic.map(o => `<button class="sib" data-act="row" data-i="${o._i}">${ic('tag', 'sm')}<b>${esc(o.app || '—')}</b><span class="muted" style="margin-left:auto;font-size:12.5px">${o.assignDate ? 'affectée le ' + fmtDate(o.assignDate) : ''}${o.assignedBy ? ' par ' + esc(o.assignedBy) : ''}</span>${o.flags.some(k => FLAGS[k].sev !== 'info') ? `<span class="flag-ic" style="--c:${SEV[FLAGS[o.flags.find(k => FLAGS[k].sev !== 'info')].sev].color}">${ic('alert')}</span>` : ''}</button>`).join('')}</div>
+      ${d.flags.length ? `<div class="dr-sec"><h4>Points d'attention</h4>${[...d.flags].sort((a, b) => SEV[FLAGS[b].sev].rank - SEV[FLAGS[a].sev].rank).map(k => { const sv = SEV[FLAGS[k].sev]; return `<div class="flag-row" style="--c:${sv.color}">${ic(sv.icon)}<div><b>${esc(FLAGS[k].label)}</b><p>${esc(FLAGS[k].help)}</p></div></div>`; }).join('')}</div>` : ''}
+      <div class="dr-sec"><h4>Toutes les informations</h4><div class="kv">${kv}</div></div>
+      ${quick ? `<div class="dr-sec"><h4>Filtrer la liste sur…</h4><div class="quick">${quick}</div></div>` : ''}
+    </div>`;
+}
 function openDrawer(i) {
+  state.drawerDev = null;
   state.drawer = i;
   renderDrawer();
   $('#drawer').classList.add('on');
@@ -1834,19 +2039,29 @@ function openDrawer(i) {
   setTimeout(() => { const b = $('#drawer [data-act="drawer-close"]'); if (b) b.focus({preventScroll: true}); }, 50);
 }
 function closeDrawer() {
-  const i = state.drawer;
-  state.drawer = -1;
+  const i = state.drawer, dv = state.drawerDev;
+  state.drawer = -1; state.drawerDev = null;
   $('#drawer').classList.remove('on');
   $('#drawer').setAttribute('aria-hidden', 'true');
   $('#scrim').classList.remove('on');
   $$('tr.row.cur').forEach(e => e.classList.remove('cur'));
-  const el = $(`[data-act="row"][data-i="${i}"]`); if (el) el.focus({preventScroll: true});
+  const el = dv ? $(`[data-act="dev"][data-d="${CSS.escape(dv)}"]`) : $(`[data-act="row"][data-i="${i}"]`);
+  if (el) el.focus({preventScroll: true});
 }
 function navDrawer(dir) {
+  if (state.drawerDev) {
+    const pos = DEV_SORTED.findIndex(d => d.device === state.drawerDev), next = DEV_SORTED[pos + dir];
+    if (!next) return;
+    if (pos + dir >= state.limit) { state.limit += 250; renderPanel(); }
+    openDevDrawer(next.device);
+    const el = $(`[data-act="dev"][data-d="${CSS.escape(next.device)}"]`);
+    if (el) el.scrollIntoView({block: 'nearest'});
+    return;
+  }
   const pos = SORTED.findIndex(r => r._i === state.drawer);
   const next = SORTED[pos + dir];
   if (next) {
-    if (SORTED.indexOf(next) >= state.limit) { state.limit += 250; if (state.tab === 'list') renderList(); }
+    if (SORTED.indexOf(next) >= state.limit) { state.limit += 250; renderPanel(); }
     openDrawer(next._i);
     const el = $(`[data-act="row"][data-i="${next._i}"]`);
     if (el) el.scrollIntoView({block: 'nearest'});
@@ -2051,8 +2266,31 @@ function zipStore(files) {
 const xmlEsc = s => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const colName = i => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
 const toSerial = d => (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()) / DAY) + 25569;
+function exportDevColumns() {
+  return [
+    {h:'Type', w:12, get:d => DEVTYPE[d.devType].label},
+    {h:'Appareil', w:32, get:d => d.device},
+    {h:'Marque', w:14, get:d => d.brand},
+    {h:'Modèle', w:20, get:d => d.model},
+    {h:'Statut', w:16, get:d => STATUS[d.status].label},
+    {h:'Jours sans connexion', w:12, num:true, get:d => d.age},
+    {h:'Dernière connexion', w:18, get:d => d.lastLogin},
+    {h:'Dernier ECRD', w:12, get:d => d.lastOp},
+    {h:'Nombre de licences', w:12, num:true, get:d => d.rows.length},
+    {h:'Applications', w:36, get:d => d.apps.join(', ')},
+    {h:'Dernière affectation', w:18, get:d => d.lastAssign},
+    {h:'Attribuée par', w:14, get:d => d.assignedBy},
+    {h:"Poste d'attribution", w:18, get:d => d.host},
+    {h:"Points d'attention", w:40, get:d => d.flags.map(k => FLAGS[k].label).join(' ; ')},
+  ];
+}
+function exportSet() {
+  return state.tab === 'devices'
+    ? {cols: exportDevColumns(), list: DEV_SORTED, sheet: 'PDA', file: 'connexions-pda', one: 'appareil exporté', many: 'appareils exportés'}
+    : {cols: exportColumns(), list: SORTED, sheet: 'Licences', file: 'licences-pda', one: 'licence exportée', many: 'licences exportées'};
+}
 function exportXlsx() {
-  const cols = exportColumns(), list = SORTED;
+  const {cols, list, sheet: sheetName, file, one, many} = exportSet();
   const last = colName(cols.length - 1), nRows = list.length + 1;
   let sd = `<row r="1">${cols.map((c, i) => `<c r="${colName(i)}1" t="inlineStr" s="1"><is><t>${xmlEsc(c.h)}</t></is></c>`).join('')}</row>`;
   list.forEach((r, ri) => {
@@ -2070,7 +2308,7 @@ function exportXlsx() {
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy hh:mm"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF4F46E5"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Licences" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Licences!$A$1:$${last}$${nRows}</definedName></definedNames></workbook>`;
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${sheetName}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">${sheetName}!$A$1:$${last}$${nRows}</definedName></definedNames></workbook>`;
   const files = [
     {name:'[Content_Types].xml', data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`},
@@ -2082,14 +2320,14 @@ function exportXlsx() {
     {name:'xl/worksheets/sheet1.xml', data: sheet},
     {name:'xl/styles.xml', data: styles},
   ];
-  download(zipStore(files), `licences-pda_${fileStamp()}.xlsx`);
-  toast(`${plural(list.length, 'licence exportée', 'licences exportées')} en Excel`);
+  download(zipStore(files), `${file}_${fileStamp()}.xlsx`);
+  toast(`${plural(list.length, one, many)} en Excel`);
 }
 const fileStamp = () => { const d = new Date(); return `${isoDay(d)}_${pad(d.getHours())}${pad(d.getMinutes())}`; };
 function delimited(sep) {
-  const cols = exportColumns();
+  const {cols, list} = exportSet();
   const q = v => { if (v == null) return ''; let s = v instanceof Date ? fmtDT(v) : String(v); if (sep === '\t') return s.replace(/[\t\r\n]+/g, ' '); return /[";\r\n]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  return [cols.map(c => q(c.h)).join(sep), ...SORTED.map(r => cols.map(c => q(c.get(r))).join(sep))].join('\r\n');
+  return [cols.map(c => q(c.h)).join(sep), ...list.map(r => cols.map(c => q(c.get(r))).join(sep))].join('\r\n');
 }
 function download(blob, name) {
   const a = document.createElement('a');
@@ -2212,7 +2450,7 @@ function loadHash() {
     if (k.startsWith('d.') && state.dates[k.slice(2)]) { const [from, to] = v.split('~'); state.dates[k.slice(2)] = {from: from || '', to: to || ''}; }
   }
   if (RECENT.some(w => w.id === p.get('r'))) state.recent = p.get('r');
-  if (p.get('t') === 'analysis') state.tab = 'analysis';
+  if (['analysis', 'devices'].includes(p.get('t'))) state.tab = p.get('t');
 }
 
 /* =========================================================
@@ -2252,11 +2490,18 @@ document.addEventListener('click', e => {
     }
     case 'clear-all': resetFilters(); update(); break;
     case 'toggle-sidebar': document.body.classList.toggle('side-open'); $('#scrim').classList.toggle('on', document.body.classList.contains('side-open') || state.drawer >= 0); break;
-    case 'scrim': if (state.drawer >= 0) closeDrawer(); document.body.classList.remove('side-open'); $('#scrim').classList.remove('on'); break;
+    case 'scrim': if (drawerOpen()) closeDrawer(); document.body.classList.remove('side-open'); $('#scrim').classList.remove('on'); break;
     case 'sort': { const k = ds.key; state.sort = state.sort.key === k ? {key: k, dir: -state.sort.dir} : {key: k, dir: ['lastLogin', 'assignDate', 'expiry', 'flags'].includes(k) ? -1 : 1}; update({hash: false}); break; }
-    case 'view': state.view = ds.v; renderToolbar(); renderList(); savePrefs(); break;
-    case 'group-toggle': { const k = String(ds.key); state.collapsed.has(k) ? state.collapsed.delete(k) : state.collapsed.add(k); renderList(); break; }
-    case 'more': state.limit += 250; renderList(); break;
+    case 'view': state.view = ds.v; renderToolbar(); renderPanel(); savePrefs(); break;
+    case 'group-toggle': { const k = String(ds.key); state.collapsed.has(k) ? state.collapsed.delete(k) : state.collapsed.add(k); renderPanel(); break; }
+    case 'more': state.limit += 250; renderPanel(); break;
+    case 'devtype': {
+      const t = ds.t;
+      if (state.devTypes.has(t)) { if (state.devTypes.size > 1) state.devTypes.delete(t); } else state.devTypes.add(t);
+      state.limit = 250; if (state.drawerDev) closeDrawer(); update(); break;
+    }
+    case 'dsort': { const k = ds.key; state.devSort = state.devSort.key === k ? {key: k, dir: -state.devSort.dir} : {key: k, dir: ['lastLogin', 'lastAssign', 'apps', 'flags'].includes(k) ? -1 : 1}; update({hash: false}); break; }
+    case 'dev': openDevDrawer(ds.d); break;
     case 'cols-reset': state.cols = new Set(COLS.filter(c => c.def).map(c => c.key)); renderToolbar(); renderList(); savePrefs(); break;
     case 'row': openDrawer(+ds.i); break;
     case 'drawer-close': closeDrawer(); break;
@@ -2265,7 +2510,7 @@ document.addEventListener('click', e => {
       const k = ds.key;
       if (FACET_FIELDS.has(k)) setFacet(k, [ds.val]);
       else { $('#q').value = state.query = `${FIELD_PREFIX[k]}:${/\s/.test(ds.val) ? '"' + ds.val + '"' : ds.val}`; }
-      closeDrawer(); state.tab = 'list'; update(); toast('Filtre appliqué', 'info', 1500); break;
+      closeDrawer(); if (state.tab === 'analysis') state.tab = 'list'; update(); toast('Filtre appliqué', 'info', 1500); break;
     }
     case 'copy': copyText(ds.v, 'Copié dans le presse-papiers'); break;
     case 'suggest': applySuggestion(+ds.i); break;
@@ -2278,8 +2523,8 @@ document.addEventListener('click', e => {
     case 'insight': setFacet(ds.k, JSON.parse(ds.v)); state.tab = 'list'; update(); window.scrollTo({top: $('.tabs').offsetTop - 10, behavior: REDUCED ? 'auto' : 'smooth'}); break;
     case 'flag-show': setFacet('flags', [ds.flag]); state.tab = 'list'; update(); window.scrollTo({top: $('.tabs').offsetTop - 10, behavior: REDUCED ? 'auto' : 'smooth'}); break;
     case 'export-xlsx': a.closest('details').removeAttribute('open'); exportXlsx(); break;
-    case 'export-csv': a.closest('details').removeAttribute('open'); download(new Blob(['﻿' + delimited(';')], {type: 'text/csv;charset=utf-8'}), `licences-pda_${fileStamp()}.csv`); toast(`${plural(SORTED.length, 'licence exportée', 'licences exportées')} en CSV`); break;
-    case 'copy-tsv': a.closest('details').removeAttribute('open'); copyText(delimited('\t'), `${plural(SORTED.length, 'ligne copiée', 'lignes copiées')} : collez-les dans Excel`); break;
+    case 'export-csv': a.closest('details').removeAttribute('open'); { const x = exportSet(); download(new Blob(['﻿' + delimited(';')], {type: 'text/csv;charset=utf-8'}), `${x.file}_${fileStamp()}.csv`); toast(`${plural(x.list.length, x.one, x.many)} en CSV`); } break;
+    case 'copy-tsv': a.closest('details').removeAttribute('open'); copyText(delimited('\t'), `${plural(exportSet().list.length, 'ligne copiée', 'lignes copiées')} : collez-les dans Excel`); break;
     case 'forget': LS.del(K_DATA); $('#dlg-settings').close(); boot(true); toast('Données du navigateur effacées', 'info'); break;
   }
 });
@@ -2287,17 +2532,18 @@ document.addEventListener('keydown', e => {
   const tgt = e.target;
   const typing = tgt.matches && tgt.matches('input,textarea,select');
   if (tgt.matches && tgt.matches('[data-act="row"]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDrawer(+tgt.dataset.i); return; }
+  if (tgt.matches && tgt.matches('[data-act="dev"]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDevDrawer(tgt.dataset.d); return; }
   if (tgt.classList && tgt.classList.contains('dropzone') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); $('#file').click(); return; }
   if ((e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
-    if (state.data && !$('dialog[open]')) { e.preventDefault(); if (state.drawer >= 0) closeDrawer(); $('#q').focus(); $('#q').select(); }
+    if (state.data && !$('dialog[open]')) { e.preventDefault(); if (drawerOpen()) closeDrawer(); $('#q').focus(); $('#q').select(); }
     return;
   }
   if (e.key === 'Escape') {
     if ($('dialog[open]')) return;
-    if (state.drawer >= 0) { closeDrawer(); return; }
+    if (drawerOpen()) { closeDrawer(); return; }
     if (document.body.classList.contains('side-open')) { document.body.classList.remove('side-open'); $('#scrim').classList.remove('on'); return; }
   }
-  if (state.drawer >= 0 && !typing && !$('dialog[open]')) {
+  if (drawerOpen() && !typing && !$('dialog[open]')) {
     if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); navDrawer(1); }
     if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); navDrawer(-1); }
   }
@@ -2336,8 +2582,8 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.date) { const [k, side] = t.dataset.date.split('.'); state.dates[k][side] = t.value; if (k === 'lastLogin') state.recent = ''; update(); }
-  else if (t.dataset.col) { t.checked ? state.cols.add(t.dataset.col) : state.cols.delete(t.dataset.col); renderList(); savePrefs(); }
-  else if (t.id === 'groupby') { state.groupBy = t.value; state.collapsed.clear(); renderList(); savePrefs(); }
+  else if (t.dataset.col) { t.checked ? state.cols.add(t.dataset.col) : state.cols.delete(t.dataset.col); renderPanel(); savePrefs(); }
+  else if (t.id === 'groupby') { state.groupBy = t.value; state.collapsed.clear(); renderPanel(); savePrefs(); }
   else if (t.id === 'file') { handleFile(t.files[0]); t.value = ''; }
   else if (t.closest && t.closest('#dlg-settings') && (t.id.startsWith('s-t') || t.name === 'ref')) readSettings();
 });
@@ -2346,7 +2592,7 @@ document.addEventListener('mouseout', e => { const el = e.target.closest('[data-
 document.addEventListener('focusin', e => { const el = e.target.closest && e.target.closest('[data-tip]'); if (el) showTip(el); else hideTip(); });
 addEventListener('scroll', hideTip, {passive: true, capture: true});
 let lastW = innerWidth;
-addEventListener('resize', () => { if ((lastW < 720) !== (innerWidth < 720) && state.data) { renderToolbar(); if (state.tab === 'list') renderList(); } lastW = innerWidth; });
+addEventListener('resize', () => { if ((lastW < 720) !== (innerWidth < 720) && state.data) { renderToolbar(); renderPanel(); } lastW = innerWidth; });
 
 // Glisser-déposer et collage depuis Excel
 let dragDepth = 0;
