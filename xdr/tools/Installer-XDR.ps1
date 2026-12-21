@@ -406,6 +406,30 @@ function Set-DroitsDonnees([string]$Dossier, [string]$SidPool) {
     $retrait = Invoke-Natif $script:Icacls @($Dossier, '/remove:g', '*S-1-5-32-568', '*S-1-5-17', '*S-1-5-32-545', '*S-1-5-11', '*S-1-1-0', '/C', '/Q')
     if ($retrait.Code -ne 0) { Write-Attention ('Retrait des accès larges sur ' + $Dossier + ' : ' + $retrait.Texte) }
 }
+# Comptes par lesquels une autre application web du PC pourrait modifier l'un de ces chemins : groupes larges et autres pools (SID)
+function Get-SidModifiant([string[]]$Chemins) {
+    # écrire, supprimer, changer les droits ou le propriétaire, plus les droits génériques (GENERIC_ALL, GENERIC_WRITE)
+    $ecriture = 0x2 -bor 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000
+    $sids = @()
+    foreach ($chemin in $Chemins) {
+        $regles = @()
+        if (Test-Path -LiteralPath $chemin) {
+            try { $regles = (Get-Acl -LiteralPath $chemin).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) } catch { $regles = @() }
+        }
+        foreach ($regle in $regles) {
+            $sid = [string]$regle.IdentityReference.Value
+            if ([string]$regle.AccessControlType -ne 'Allow' -or ([int]$regle.FileSystemRights -band $ecriture) -eq 0) { continue }
+            if (@('S-1-1-0', 'S-1-5-11', 'S-1-5-17', 'S-1-5-32-545', 'S-1-5-32-568') -contains $sid -or $sid -like 'S-1-5-82-*') { $sids += $sid }
+        }
+    }
+    return @($sids | Select-Object -Unique)
+}
+function Get-NomsComptes([string[]]$Sids) {
+    $noms = foreach ($sid in $Sids) {
+        try { (New-Object System.Security.Principal.SecurityIdentifier($sid)).Translate([System.Security.Principal.NTAccount]).Value } catch { $sid }
+    }
+    return ('« ' + (@($noms) -join ' », « ') + ' »')
+}
 
 # Taille écrite dans php.ini (« 64M », « 1G », « -1 ») convertie en octets.
 function ConvertTo-Octets([string]$Valeur) {
@@ -768,6 +792,11 @@ try {
         $extDir = Get-DerniereLigne $r
         if ($extDir -eq '') { $extDir = 'ext' }
         if (-not [System.IO.Path]::IsPathRooted($extDir)) { $extDir = Join-Path $phpDir $extDir }
+        # PHP est commun à toutes les applications web : on signale, sans rien changer dans leur dos
+        $sidsPhp = @(Get-SidModifiant @($phpDir, $script:PhpCgi, $ini, $extDir))
+        if ($sidsPhp.Count -gt 0) {
+            Write-Attention ('Le dossier ' + $phpDir + ' est modifiable par ' + (Get-NomsComptes $sidsPhp) + ', donc par vos autres applications web : si l''une d''elles était piratée, elle pourrait modifier PHP et lire les données de Sentinelle. Les commandes pour le protéger sont dans README.md, « Réserver le dossier de PHP aux administrateurs ».')
+        } else { Write-Ok ($phpDir + ' : les autres applications web ne peuvent pas modifier PHP') }
         $latin1 = [System.Text.Encoding]::GetEncoding(28591)
         $texteIniOrigine = $latin1.GetString([System.IO.File]::ReadAllBytes($ini))
         $texteIni = $texteIniOrigine
@@ -837,6 +866,10 @@ try {
         }
         if ($identiteOk) { Write-Ok 'Visiteurs anonymes sous l''identité du pool' }
         else { Add-Plan 'faire tourner les visiteurs anonymes de Sentinelle sous l''identité de son pool (avec fastcgi.impersonate = 1, PHP écrirait sinon sous IUSR)' }
+        $dossierDroits = $siteDir
+        if (-not (Test-Path -LiteralPath $siteDir)) { $dossierDroits = Split-Path -Parent $siteDir } # Sentinelle en héritera
+        $sidsSite = @(Get-SidModifiant @($dossierDroits, (Join-Path $siteDir 'api.php')))
+        if ($sidsSite.Count -gt 0) { Add-Plan ('retirer à ' + (Get-NomsComptes $sidsSite) + ' le droit de modifier ' + $siteDir + ' (une autre application web pourrait sinon modifier Sentinelle)') }
 
         Write-Etape 'Données'
         $ancienData = Join-Path $siteDir 'data'
@@ -983,6 +1016,14 @@ try {
             }
             $droits = Invoke-Natif $icacls @($siteDir, '/grant', ('*' + $sidPool + ':(OI)(CI)RX'), '/C', '/Q')
             if ($droits.Code -ne 0) { Write-Attention ('Droit de lecture du pool sur ' + $siteDir + ' : ' + $droits.Texte) }
+            $sidsSite = @(Get-SidModifiant @($siteDir, (Join-Path $siteDir 'api.php')))
+            if ($sidsSite.Count -gt 0) {
+                [void](Invoke-Natif $icacls @($siteDir, '/inheritance:d', '/C', '/Q'))
+                [void](Invoke-Natif $icacls (@($siteDir, '/remove:g') + @($sidsSite | ForEach-Object { '*' + $_ }) + @('/T', '/C', '/Q')))
+                $reste = @(Get-SidModifiant @($siteDir, (Join-Path $siteDir 'api.php')))
+                if ($reste.Count -gt 0) { Write-Attention ($siteDir + ' reste modifiable par ' + (Get-NomsComptes $reste) + ' : une autre application web pourrait modifier Sentinelle. Retirez-leur ce droit (Propriétés du dossier, onglet Sécurité).') }
+                else { Write-Ok ($siteDir + ' : les autres applications web ne peuvent plus le modifier') }
+            }
 
             if (-not (Test-Path -LiteralPath $dataDir)) { New-Item -ItemType Directory -Path $dataDir -Force | Out-Null }
             Set-DroitsDonnees $dataDir $sidPool

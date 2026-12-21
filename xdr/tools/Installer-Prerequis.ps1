@@ -38,10 +38,11 @@ function Test-IisPresent {
 
 # Version des bibliothèques Visual C++ 2015-2022 x64 installées (0.0 si absentes)
 function Get-VersionVisualC {
-    try {
-        $v = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64' -ErrorAction Stop
+    $cle = 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64'
+    if (Test-Path -LiteralPath $cle) {
+        $v = Get-ItemProperty -LiteralPath $cle
         if ([int]$v.Installed -eq 1) { return (New-Object System.Version([int]$v.Major, [int]$v.Minor)) }
-    } catch { }
+    }
     return (New-Object System.Version(0, 0))
 }
 
@@ -192,8 +193,10 @@ function Enable-Iis([string[]]$Fonctions) {
 
 function Install-Php([string]$Zip, [string]$Dossier) {
     if (-not (Test-Path -LiteralPath $Dossier)) { New-Item -ItemType Directory -Path $Dossier -Force | Out-Null }
-    # Un dossier créé à la racine de C: est modifiable par tous les comptes : on réserve l'écriture aux administrateurs
+    # Un dossier créé à la racine de C: est modifiable par tous les comptes : on réserve l'écriture aux administrateurs.
+    # Windows 11 y copie ces droits au lieu de les faire hériter : il faut donc aussi les retirer (Utilisateurs authentifiés, Tout le monde).
     $r = Invoke-Natif $script:Icacls @($Dossier, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-545:(OI)(CI)RX', '*S-1-5-32-568:(OI)(CI)RX', '*S-1-5-17:(OI)(CI)RX', '/C', '/Q')
+    if ($r.Code -eq 0) { $r = Invoke-Natif $script:Icacls @($Dossier, '/remove:g', '*S-1-5-11', '*S-1-1-0', '/C', '/Q') }
     if ($r.Code -ne 0) { Stop-Installation ('Droits du dossier ' + $Dossier + ' : ' + $r.Texte) }
     Add-Type -AssemblyName 'System.IO.Compression.FileSystem'
     [System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $Dossier)

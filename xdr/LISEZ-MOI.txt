@@ -1,10 +1,16 @@
-﻿SENTINELLE XDR 1.2.2 - Installation sur Windows 11 Pro (IIS + PHP)
+﻿SENTINELLE XDR 1.3.0 - Version ZIP : installation du SERVEUR
 =====================================================================
 
+PLUS SIMPLE : LE FICHIER .EXE
+   Sentinelle-XDR-Setup-1.3.0.exe fait la même chose avec un assistant, et
+   sert aussi pour les autres PC de la maison (un raccourci vers la console).
+   Cette version ZIP permet en plus de choisir les dossiers.
+
 AVANT DE COMMENCER
-- Le PC serveur a été préparé avec le tutoriel « Serveur web IIS + PHP »
-  (Installer-IIS-PHP.cmd : IIS avec CGI, PHP 8.5 dans C:\PHP).
-- Le PC est relié à la Freebox, de préférence par câble Ethernet.
+- Sentinelle s'installe sur UN SEUL PC : le serveur, qui reste allumé. Il est
+  relié à la Freebox, de préférence par câble Ethernet.
+- IIS et PHP 8.5 sont installés s'ils manquent. S'ils sont déjà là, ils ne sont
+  pas remplacés.
 
 1. DÉBLOQUER LE ZIP (AVANT d'extraire)
    Clic droit sur le fichier .zip > Propriétés > cochez « Débloquer » > OK.
@@ -20,6 +26,8 @@ AVANT DE COMMENCER
 
    Le script ANALYSE d'abord sans rien modifier, puis affiche les changements
    prévus ([à faire]). Tapez O puis Entrée pour les appliquer. Il :
+   - installe IIS, Visual C++ et PHP s'ils manquent (sources officielles,
+     signature ou empreinte vérifiée avant toute modification) ;
    - règle php.ini seulement si besoin, après en avoir fait une copie ;
    - fait de /xdr une application IIS à part, avec son propre pool
      « SentinelleXDR » ;
@@ -47,8 +55,10 @@ AVANT DE COMMENCER
    cochez les 4 droits indiqués et décochez ceux qui ne servent pas.
    Pas à pas, avec captures annotées : docs\Tutoriel-Associer-Freebox.pdf
 
-6. DEPUIS UN AUTRE APPAREIL DE LA MAISON (téléphone, tablette)
+6. DEPUIS UN AUTRE APPAREIL DE LA MAISON (PC, téléphone, tablette)
    http://ADRESSE-DU-PC/xdr/   (l'adresse s'affiche à la fin de l'installation)
+   Rien à installer : le navigateur suffit. Sur un PC, le fichier .exe ajoute
+   un raccourci (choisissez « Poste de consultation »).
 
 MISE À JOUR
    Relancez INSTALLER.cmd depuis la nouvelle version : il ne refait que ce qui

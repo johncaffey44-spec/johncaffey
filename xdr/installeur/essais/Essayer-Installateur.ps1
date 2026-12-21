@@ -81,7 +81,7 @@ function Installer-Ecran([string]$Photo) {
     Verifier 'options' ($null -ne (Wait-Texte '^Options du serveur$')); Save-Photo ($Photo + '-1-options')
     [void](Push-Bouton '^Analyser')
     Verifier 'analyse' ($null -ne (Wait-Texte '^Ce qui va changer sur ce PC$')); Save-Photo ($Photo + '-2-analyse')
-    Verifier 'liste des changements' ($null -ne (Wait-Texte '^Voici ce que l.installation va changer' 120)); Save-Photo ($Photo + '-3-plan')
+    Verifier 'liste des changements' ($null -ne (Wait-Texte '^Voici ce que l.installation va changer' 120)); Start-Sleep -Seconds 1; Save-Photo ($Photo + '-3-plan')
     $chrono = [System.Diagnostics.Stopwatch]::StartNew()
     [void](Push-Bouton '^Installer')
     Verifier 'progression du script affichée' ($null -ne (Wait-Texte '^\s*(\[\d|OK )' 120))
@@ -261,8 +261,10 @@ Verifier 'PHP démarre sans avertissement' ((Natif 'C:\PHP\php.exe' @('-v')) -no
 $reglages = Natif 'C:\PHP\php.exe' @('-r', 'echo ini_get(''date.timezone''),''|'',ini_get(''expose_php''),''|'',ini_get(''session.save_path''),''|'',ini_get(''error_log''),''|'',ini_get(''display_errors'');')
 Verifier 'php.ini réglé' ($reglages -match '^Europe/Paris\|(0)?\|C:\\PHP\\temp\|C:\\PHP\\logs\\php_errors\.log\|(0|Off)?$') $reglages
 Verifier 'php.ini : fastcgi.impersonate = 1' ([System.IO.File]::ReadAllText('C:\PHP\php.ini') -match '(?m)^\s*fastcgi\.impersonate\s*=\s*1') # inconnu de php.exe
-$droitsPhp = Natif 'icacls.exe' @('C:\PHP')
-Verifier 'C:\PHP modifiable par les seuls administrateurs' ($droitsPhp -notmatch '(Users|IIS_IUSRS|IUSR):[^\r\n]*\((F|M|W)\)' -and $droitsPhp -match 'IIS_IUSRS') $droitsPhp
+foreach ($chemin in @('C:\PHP', 'C:\PHP\php.ini', 'C:\PHP\ext')) {
+    $droits = @((Get-Acl $chemin).Access | Where-Object { [string]$_.IdentityReference -notmatch '\\(SYSTEM|Administrators)$' })
+    Verifier ($chemin + ' modifiable par les seuls administrateurs') ($droits.Count -ge 3 -and @($droits | Where-Object { [string]$_.FileSystemRights -ne 'ReadAndExecute, Synchronize' }).Count -eq 0) (Natif 'icacls.exe' @($chemin))
+}
 
 Titre 'Utilisation'
 $script:SessionWeb = New-Object Microsoft.PowerShell.Commands.WebRequestSession
@@ -312,18 +314,47 @@ Verifier 'pas de raccourci sur le Bureau' (-not (Test-Path (Join-Path $bureau 'S
 Retirer-EnSilence
 
 # =============================================================================
-Titre 'Serveur déjà en service : d''autres applications, et une ancienne Sentinelle installée par le ZIP'
+Titre 'Serveur déjà en service : PHP posé à la main, site ouvert en écriture, autres applications, ancienne Sentinelle installée par le ZIP'
 Remove-Item 'C:\SentinelleDonnees' -Recurse -Force
+# PHP décompressé à la main dans C:\PHP, comme dans la plupart des tutoriels : Windows donne ses propres droits au dossier
+Stop-Service WAS -Force
+Get-Process php-cgi -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 2
+Rename-Item 'C:\PHP' 'PHP-installe'
+New-Item -ItemType Directory 'C:\PHP' | Out-Null
+Copy-Item 'C:\PHP-installe\*' 'C:\PHP' -Recurse
+[void](Natif 'icacls.exe' @('C:\inetpub\wwwroot', '/grant', '*S-1-5-32-568:(OI)(CI)M', '*S-1-5-17:(OI)(CI)M'))
+Start-Service W3SVC
+Write-Host (Natif 'icacls.exe' @('C:\PHP', '/T', '/C', '/Q') | ForEach-Object { ($_ -split "`n" | Select-Object -First 24) -join "`n" })
+
+$page = @'
+<?php
+$chemin = $_GET['chemin'] ?? '';
+if (isset($_GET['ecrire'])) { $ok = @file_put_contents($chemin, 'x') !== false; if ($ok) { unlink($chemin); } exit($ok ? 'possible' : 'refuse'); }
+if (isset($_GET['modifier'])) { exit(@fopen($chemin, 'a') === false ? 'refuse' : 'possible'); }
+if (isset($_GET['lire'])) { exit(@file_get_contents($chemin) === false ? 'refuse' : 'possible'); }
+session_start();
+$_SESSION['visites'] = ($_SESSION['visites'] ?? 0) + 1;
+echo basename(__DIR__), ' ', $_SERVER['APP_POOL_ID'], ' ', $_SESSION['visites'];
+'@
 foreach ($appli in @('boussole', 'missions')) {
     New-Item -ItemType Directory ('C:\inetpub\wwwroot\' + $appli) | Out-Null
-    Set-Content ('C:\inetpub\wwwroot\' + $appli + '\index.php') '<?php echo basename(__DIR__), " ", $_SERVER["APP_POOL_ID"];'
+    Set-Content ('C:\inetpub\wwwroot\' + $appli + '\index.php') $page
 }
 [void](Natif $appcmd @('add', 'app', '/site.name:Default Web Site', '/path:/missions', '/physicalPath:C:\inetpub\wwwroot\missions'))
+# Deux visites : la seconde retrouve la session, donc PHP a pu l'écrire
 function Controler-Autres([string]$Quand) {
     foreach ($appli in @('boussole', 'missions')) {
-        $r = Demander ('http://localhost/' + $appli + '/index.php')
-        Verifier ($appli + ' fonctionne ' + $Quand) ($r.Texte -eq ($appli + ' DefaultAppPool')) ([string]$r.Code + ' ' + $r.Texte)
+        $visiteur = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+        [void](Demander ('http://localhost/' + $appli + '/index.php') @{ WebSession = $visiteur })
+        $r = Demander ('http://localhost/' + $appli + '/index.php') @{ WebSession = $visiteur }
+        Verifier ($appli + ' fonctionne ' + $Quand) ($r.Texte -eq ($appli + ' DefaultAppPool 2')) ([string]$r.Code + ' ' + $r.Texte)
     }
+}
+# Ce qu'une autre application web du PC obtient en essayant d'« ecrire », de « modifier » ou de « lire » un fichier
+function Verifier-Depuis([string]$Action, [string]$Chemin, [string]$Attendu) {
+    $r = Demander ('http://localhost/boussole/index.php?' + $Action + '=1&chemin=' + [System.Uri]::EscapeDataString($Chemin))
+    Verifier ('autre application : ' + $Action + ' ' + $Chemin + ' ' + $Attendu) ($r.Texte -eq $Attendu) ([string]$r.Code + ' ' + $r.Texte)
 }
 Controler-Autres 'au départ'
 # La 1.2.2 telle qu'elle a été livrée, tant que l'historique git la contient ; sinon la version actuelle, renommée
@@ -345,6 +376,9 @@ $s = Donnees 'session'
 Verifier 'la 1.2.2 est en service' ($s.version -eq '1.2.2' -and $s.needs_setup) $s.version
 $motDePasse = @{ Method = 'Post'; ContentType = 'application/json'; Body = '{"password":"essai-automatique-43"}' }
 Verifier 'mot de passe créé dans la 1.2.2' ((Demander ($base + 'api.php?action=setup') $motDePasse).Code -eq 200)
+Verifier-Depuis 'ecrire' 'C:\PHP\essai.txt' 'possible'
+Verifier-Depuis 'ecrire' 'C:\inetpub\wwwroot\xdr\essai.txt' 'possible'
+Verifier-Depuis 'lire' 'C:\SentinelleDonnees\xdr.sqlite' 'refuse'
 
 Titre 'Mise à jour de cette ancienne version, à l''écran'
 Open-Assistant $setup
@@ -355,6 +389,36 @@ Controler-Serveur $false
 $r = Demander ($base + 'api.php?action=login') $motDePasse
 Verifier 'le mot de passe choisi dans la 1.2.2 est accepté' ($r.Code -eq 200) ([string]$r.Code + ' ' + $r.Texte)
 Controler-Autres 'après la mise à jour'
+Verifier-Depuis 'ecrire' 'C:\inetpub\wwwroot\xdr\essai.txt' 'refuse'
+Verifier-Depuis 'modifier' 'C:\inetpub\wwwroot\xdr\api.php' 'refuse'
+Verifier-Depuis 'lire' 'C:\SentinelleDonnees\xdr.sqlite' 'refuse'
+Verifier-Depuis 'ecrire' 'C:\inetpub\wwwroot\boussole\essai.txt' 'possible' # ses propres droits n'ont pas changé
+Verifier 'C:\PHP ouvert aux autres applications : signalé' ($script:Journal -match 'C:\\PHP est modifiable par «')
+Verifier-Depuis 'ecrire' 'C:\PHP\essai.txt' 'possible' # signalé, mais pas modifié : ce PHP est commun
+
+Titre 'README.md : réserver le dossier de PHP aux administrateurs'
+$guide = @([System.IO.File]::ReadAllLines((Join-Path $racine 'README.md')) | Where-Object { $_ -match '^icacls C:\\(PHP| /restore)' })
+$proteger = @($guide | Where-Object { $_ -notmatch '/restore' })
+$revenir = @($guide | Where-Object { $_ -match '/restore' })
+Verifier 'commandes trouvées dans le guide' ($proteger.Count -eq 5 -and $revenir.Count -eq 1) $guide.Count
+function Controler-PhpFerme([string]$Quand) {
+    foreach ($chemin in @('C:\PHP\essai.txt', 'C:\PHP\ext\essai.txt')) { Verifier-Depuis 'ecrire' $chemin 'refuse' }
+    Verifier-Depuis 'modifier' 'C:\PHP\php.ini' 'refuse'
+    Verifier-Depuis 'ecrire' 'C:\PHP\temp\essai.txt' 'possible'
+    Verifier-Depuis 'ecrire' 'C:\PHP\logs\essai.txt' 'possible'
+    Controler-Autres $Quand
+}
+foreach ($c in $proteger) { Write-Host ('  PS> ' + $c); Invoke-Expression $c | Out-Host; Verifier 'commande réussie' ($LASTEXITCODE -eq 0) $LASTEXITCODE }
+Controler-PhpFerme 'après les commandes du guide'
+Verifier 'nouvelle mise à jour' ((Lancer $setup '/S') -eq 0)
+Montrer-Journal
+Verifier 'plus rien à signaler sur PHP' ($script:Journal -notmatch 'est modifiable par' -and $script:Journal -match 'ne peuvent pas modifier PHP')
+foreach ($c in $revenir) { Write-Host ('  PS> ' + $c); Invoke-Expression $c | Out-Host }
+Verifier-Depuis 'ecrire' 'C:\PHP\essai.txt' 'possible'
+foreach ($c in $proteger) { Write-Host ('  cmd> ' + $c); cmd.exe /d /c $c | Out-Host }
+Controler-PhpFerme 'après les mêmes commandes dans cmd'
+
+Titre 'Retrait de Sentinelle, à côté des autres applications'
 Retirer-EnSilence
 Controler-Autres 'après la désinstallation'
 

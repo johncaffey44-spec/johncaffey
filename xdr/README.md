@@ -1,6 +1,6 @@
 # Sentinelle XDR — la console de sécurité de la maison
 
-Tableau de bord **local** pour surveiller et protéger le réseau d'une **Freebox** (pensé pour la Freebox Ultra), à installer sur un **PC Windows 11 Pro avec IIS et PHP** (8.1 à 8.5). Aucune donnée ne part dans un cloud. L'interface est en français, avec un thème sombre en dégradé bleu → rouge, et s'utilise aussi sur téléphone.
+Tableau de bord **local** pour surveiller et protéger le réseau d'une **Freebox** (pensé pour la Freebox Ultra), à installer sur **un PC Windows 11** de la maison (IIS et PHP 8.1 à 8.5, installés s'ils manquent). Les autres PC, téléphones et tablettes ouvrent sa console. Aucune donnée ne part dans un cloud. L'interface est en français, avec un thème sombre en dégradé bleu → rouge.
 
 ![Tableau de bord](docs/captures/tableau-de-bord.jpg)
 
@@ -43,35 +43,78 @@ Tableau de bord **local** pour surveiller et protéger le réseau d'une **Freebo
 
 ---
 
-## Installation sur Windows 11 Pro (IIS + PHP)
+## Installation
 
-Prérequis : le PC serveur préparé avec le tutoriel « Serveur web IIS + PHP sur Windows 11 Pro » (`Installer-IIS-PHP.cmd` : IIS avec CGI, PHP 8.5 dans `C:\PHP`), relié à la Freebox, de préférence **en Ethernet**.
+### Le fichier .exe, pour tous les PC de la maison
+
+`Sentinelle-XDR-Setup-1.3.0.exe` demande d'abord le rôle du PC :
+
+| Rôle | Sur quels PC | Ce qu'il installe |
+|---|---|---|
+| **Serveur** | **un seul**, qui reste allumé, relié à la Freebox de préférence **en Ethernet** | la console, sa base de données et l'analyse du réseau chaque minute. Ajoute IIS et PHP 8.5 s'ils manquent |
+| **Poste de consultation** | tous les autres | un raccourci « Sentinelle XDR » qui ouvre la console du serveur dans sa propre fenêtre (Edge ou Chrome). Rien ne tourne en arrière-plan |
+
+> **Pourquoi un seul serveur ?** Deux serveurs interrogeraient la box en double, appliqueraient les horaires de coupure deux fois, enverraient chaque alerte en double et tiendraient deux bases différentes. L'assistant prévient s'il trouve déjà un serveur sur le réseau.
+
+1. **Sur le PC serveur**, lancez le fichier et choisissez **Serveur**. L'assistant analyse le PC **sans rien modifier**, montre la liste des changements, puis attend que vous cliquiez sur *Installer*. S'il manque IIS ou PHP, comptez quelques minutes.
+2. À la fin, il ouvre Sentinelle : choisissez le mot de passe (10 caractères minimum). Pour la sécurité, cette étape n'est possible que **sur le serveur lui-même**.
+3. Explorez la démonstration, puis passez à « Associer la Freebox » ci-dessous.
+4. **Sur les autres PC**, lancez le même fichier, choisissez **Poste de consultation** et indiquez l'adresse affichée à la fin de l'étape 1 (`http://ADRESSE-DU-PC/xdr/`). Le bouton *Tester* vérifie que le serveur répond.
+5. **Sur un téléphone ou une tablette**, rien à installer : ouvrez cette adresse dans le navigateur.
+
+Relancer le fichier sur le serveur le **met à jour**, sans toucher aux données. La désinstallation se fait dans *Paramètres › Applications › Applications installées* ; elle conserve `C:\SentinelleDonnees`, IIS, PHP et AdGuard Home.
+
+**« Windows a protégé votre ordinateur »** : ce fichier n'est pas signé (un certificat de signature est payant), Windows prévient donc que l'éditeur est inconnu. *Informations complémentaires* › *Exécuter quand même*. Si le navigateur retient le téléchargement pour la même raison, choisissez de le conserver dans la liste des téléchargements.
+
+Si le **contrôle intelligent des applications** est activé sur un PC (Sécurité Windows › Contrôle des applications et du navigateur), il bloque les programmes inconnus et non signés, [sans exception possible](https://support.microsoft.com/fr-fr/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions) :
+
+- **poste de consultation** : laissez-le activé. Ouvrez l'adresse du serveur dans Edge, puis **⋯** › *Autres outils* › *Applications* › *Installer ce site en tant qu'application* : le résultat est le même ;
+- **serveur** : il faut le désactiver. Un Windows à jour permet de le réactiver ensuite, mais il pourrait alors bloquer PHP ou l'analyse programmée.
+
+**Installation silencieuse** (invite de commandes administrateur) :
+
+```bash
+Sentinelle-XDR-Setup-1.3.0.exe /S /MODE=poste /SERVEUR=http://ADRESSE-DU-PC/xdr/
+```
+
+| Option | Effet |
+|---|---|
+| `/S` | sans fenêtre. Seule, elle met à jour une installation existante, en gardant son rôle |
+| `/MODE=serveur` ou `/MODE=poste` | rôle du PC |
+| `/SERVEUR=http://…/xdr/` | adresse du serveur (poste) |
+| `/BUREAU=0` | pas de raccourci sur le Bureau |
+| `/PAREFEU=0` | ne touche ni au pare-feu ni au profil réseau (serveur) |
+| `/ADGUARD=1` | installe aussi AdGuard Home (serveur) |
+
+Code de sortie : 0 réussi, 1 échec (journal dans `C:\Program Files\Sentinelle XDR\journaux`), 2 options incorrectes, 3 refusé (Windows trop ancien, ou installation déjà ouverte).
+
+### La version ZIP, pour choisir les dossiers
+
+Elle installe le même serveur, avec le même script, mais permet de changer les dossiers, le site IIS ou le pool.
 
 1. **Avant d'extraire, débloquez le ZIP** : clic droit sur le fichier › Propriétés › cochez **Débloquer** › OK. Puis clic droit › **Extraire tout**.
 2. Double-cliquez sur **`INSTALLER.cmd`** et acceptez la demande d'administrateur. Si Windows affiche « Windows a protégé votre ordinateur » : *Informations complémentaires* › *Exécuter quand même*.
 3. Le script **analyse d'abord, sans rien modifier**, puis affiche les changements prévus (`[à faire]`). Tapez **O** puis Entrée pour les appliquer.
-4. À la fin, il donne les adresses à ouvrir. **Sur le PC serveur**, ouvrez `http://localhost/xdr/` et choisissez le mot de passe (10 caractères minimum). Pour la sécurité, cette première étape n'est possible que depuis le serveur lui-même.
-5. Explorez la démonstration, puis passez à « Associer la Freebox » ci-dessous.
+4. À la fin, il donne les adresses à ouvrir, dont `http://localhost/xdr/` pour choisir le mot de passe sur le serveur.
 
-Ensuite, depuis n'importe quel appareil de la maison : `http://ADRESSE-DU-PC/xdr/` (adresse affichée à la fin de l'installation).
-
-**Ce que fait le script.** Il reprend les leçons des installations déjà faites sur ce serveur (tutoriel IIS + PHP, Boussole, Missions) :
+**Ce que fait l'installation du serveur**, avec le .exe comme avec le ZIP. Elle reprend les leçons des installations déjà faites sur ce serveur (tutoriel IIS + PHP, Boussole, Missions) :
 
 | Étape | Détail |
 |---|---|
+| Prérequis | seulement ce qui manque, jamais à la place d'un IIS ou d'un PHP existant : IIS avec FastCGI et filtrage des demandes, Visual C++ 2015-2022 x64 (**signature de Microsoft vérifiée**), PHP 8.5 officiel dans `C:\PHP` (**empreinte SHA-256 vérifiée**), réservé en écriture aux administrateurs. Tout est téléchargé et contrôlé **avant** de modifier Windows |
 | Vérifications | IIS avec CGI/FastCGI, site « Default Web Site », PHP 8.1 ou plus et ses dépendances (Visual C++), branchement des `.php` sur PHP, `php.ini` (y compris le chemin entre guillemets que renvoie PHP 8.5) |
 | `php.ini` | seulement si besoin, **après une copie** (`php.ini.avant-sentinelle-…`) : extensions `pdo_sqlite`, `curl`, `mbstring` ; PHP 8.5 : ligne `zend_extension=opcache` mise en commentaire et `register_argc_argv = Off` ; `open_basedir` complétée si vous l'utilisez. Votre fichier n'est pas réécrit : seules ces lignes changent |
-| Application IIS | `/xdr` devient une **application à part**, dans son propre pool **« SentinelleXDR »**. Les visiteurs anonymes tournent sous l'identité de ce pool (avec `fastcgi.impersonate = 1`, PHP écrirait sinon sous `IUSR`) |
+| Application IIS | `/xdr` devient une **application à part**, dans son propre pool **« SentinelleXDR »**. Les visiteurs anonymes tournent sous l'identité de ce pool (avec `fastcgi.impersonate = 1`, PHP écrirait sinon sous `IUSR`). Si le dossier du site est ouvert en écriture à toutes les applications, celui de Sentinelle leur est refermé |
 | Données | **`C:\SentinelleDonnees`, hors du site**, accessible au **seul pool de Sentinelle**, au système et aux administrateurs : aucune autre application du serveur ne peut lire la clé d'accès à votre Freebox. Une installation précédente (dossier `data` dans le site) y est déplacée |
 | Copie | fichiers de l'application dans `C:\inetpub\wwwroot\xdr` ; jamais `config\config.php` ni les données. Seul le pool de Sentinelle est arrêté pendant la copie : vos autres applications continuent |
 | Contrôle | l'API répond, tourne dans son pool, **écrit** ses données, et le code, les réglages et les certificats sont **invisibles depuis un navigateur**. En cas d'erreur IIS (500.19, 404.3, 500.21, 401.3, 503…), le script donne la cause probable |
 | Tâche planifiée | « Sentinelle XDR » : une analyse par minute, lancée une première fois pour vérifier qu'elle marche |
 | Réseau | profil Public › Privé ; règles du pare-feu qui ouvrent les ports 80/443 à **tout Internet** limitées au réseau de la maison et aux VPN (Freebox, Tailscale) |
-| AdGuard Home | proposé (question O/N) : indispensable pour l'onglet Enfants |
+| AdGuard Home | proposé, facultatif : indispensable pour l'onglet Enfants (empreinte SHA-256 vérifiée) |
 
-Le script se relance sans risque (c'est aussi la **mise à jour**) et écrit un **journal complet** à côté d'`INSTALLER.cmd` (`journal-installation-sentinelle-….txt`).
+Le script se relance sans risque (c'est aussi la **mise à jour**) et écrit un **journal complet** : menu Démarrer › Sentinelle XDR › *Journaux d'installation* avec le .exe, à côté d'`INSTALLER.cmd` avec le ZIP (`journal-installation-sentinelle-….txt`).
 
-**Options** (invite de commandes administrateur, dans le dossier décompressé) :
+**Options du ZIP** (invite de commandes administrateur, dans le dossier décompressé) :
 
 ```bash
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\Installer-XDR.ps1 -Simulation
@@ -85,10 +128,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\Installer-XDR.ps1 -Sim
 | `-SansPareFeu` | ne touche ni au pare-feu ni au profil réseau |
 | `-AdGuard` / `-SansAdGuard` | installe AdGuard Home sans question / ne le propose pas |
 | `-SansExtensions` | ne modifie jamais `php.ini` |
-| `-Oui` | aucune question |
+| `-Oui` | aucune question (AdGuard Home n'est alors installé qu'avec `-AdGuard`) |
 | `-Desinstaller` | retire l'application, son pool et sa tâche ; **les données sont conservées** |
 
-> Le script n'a pas pu être exécuté sur un vrai Windows pendant le développement : il a été relu et contrôlé automatiquement (structure, variables, commandes), et ses manipulations de `php.ini` ont été simulées. Il s'appuie sur les commandes déjà utilisées avec succès sur ce serveur par Boussole et Missions. S'il s'arrête, le message dit pourquoi, rien n'a été perdu, et le journal contient tout : envoyez-le si besoin.
+> L'installation est essayée à chaque modification sur de vrais Windows (détail dans « Ce qui a été vérifié »), mais pas sur votre serveur ni avec ses réglages. Si elle s'arrête, le message dit pourquoi, vos données n'ont pas été touchées, et le journal contient tout : envoyez-le si besoin.
 
 ### Installation manuelle (si le script échoue)
 
@@ -111,12 +154,49 @@ appcmd set config "Default Web Site/xdr" -section:system.webServer/security/auth
 ```bash
 mkdir C:\SentinelleDonnees
 icacls C:\SentinelleDonnees /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "IIS AppPool\SentinelleXDR:(OI)(CI)M"
+icacls C:\SentinelleDonnees /remove:g "*S-1-5-32-545" "*S-1-5-11" "*S-1-1-0" "*S-1-5-32-568" "*S-1-5-17"
 ```
 
    Puis créez `C:\inetpub\wwwroot\xdr\config\config.php` (UTF-8 **sans** BOM) contenant : `<?php return ['data_dir' => 'C:/SentinelleDonnees'];`
 5. Contrôle : `curl http://localhost/xdr/api.php?action=health` doit répondre `"writable":true` et `"pool":"SentinelleXDR"`.
 6. Tâche planifiée : Sentinelle › Paramètres › **Surveillance continue** affiche la commande exacte, avec votre clé.
 7. Pare-feu : aucune règle entrante HTTP/HTTPS ouverte à « Toute adresse » ; limitez-la au **sous-réseau local** (Pare-feu Windows Defender › Règles de trafic entrant › la règle › Étendue).
+
+### Réserver le dossier de PHP aux administrateurs
+
+Sous Windows 11, un dossier créé à la main à la racine de `C:` est **modifiable par tous les comptes du PC**. Si votre `C:\PHP` est dans ce cas, une application web piratée peut modifier PHP, donc atteindre toutes les autres applications, Sentinelle comprise. L'installation vous le signale (« Points à regarder »), mais n'y touche pas : ce PHP sert aussi à vos autres applications. Le PHP qu'elle installe elle-même est déjà protégé.
+
+Dans un terminal **administrateur** (PowerShell ou invite de commandes), une ligne après l'autre :
+
+1. Sauvegardez les droits actuels :
+
+```bash
+icacls C:\PHP /save C:\droits-php.txt /T /C /Q
+```
+
+2. Gardez l'écriture là où PHP en a besoin (sessions, envois de fichiers, journal d'erreurs) :
+
+```bash
+icacls C:\PHP\temp /grant "*S-1-5-32-568:(OI)(CI)M" "*S-1-5-17:(OI)(CI)M"
+icacls C:\PHP\logs /grant "*S-1-5-32-568:(OI)(CI)M" "*S-1-5-17:(OI)(CI)M"
+```
+
+   Regardez dans `php.ini` où mènent `session.save_path`, `upload_tmp_dir`, `sys_temp_dir` et `error_log` : pour tout autre sous-dossier de `C:\PHP`, lancez la même commande.
+
+3. Passez le reste en lecture seule :
+
+```bash
+icacls C:\PHP /inheritance:d /grant:r "*S-1-5-32-545:(OI)(CI)RX" "*S-1-5-32-568:(OI)(CI)RX" "*S-1-5-17:(OI)(CI)RX"
+icacls C:\PHP /remove:g "*S-1-5-11" "*S-1-1-0" /T /C /Q
+```
+
+4. Ouvrez vos autres applications et connectez-vous à chacune. En cas de problème, ceci remet les anciens droits :
+
+```bash
+icacls C:\ /restore C:\droits-php.txt /C /Q
+```
+
+Les codes `S-1-…` sont les mêmes dans toutes les langues de Windows : `S-1-5-32-568` désigne `IIS_IUSRS` (tous les pools), `S-1-5-17` `IUSR` (visiteurs anonymes), `S-1-5-32-545` Utilisateurs, `S-1-5-11` Utilisateurs authentifiés et `S-1-1-0` Tout le monde.
 
 ### HTTPS pour la console (recommandé)
 
@@ -223,27 +303,30 @@ Sentinelle a les clés de votre réseau : elle est conçue comme une cible.
 - **Politique de sécurité du contenu (CSP) stricte** : aucun script externe ni en ligne. Les noms d'appareils (qu'un appareil malveillant peut choisir, par exemple `<img onerror=…>`) et les articles RSS sont toujours insérés comme du texte.
 - Mot de passe redemandé pour les actions sensibles (redémarrage de la box, dissociation, double authentification).
 - **Journal d'audit** de chaque action et connexion. La clé Wi-Fi n'est jamais envoyée au navigateur.
-- **Données hors du site** (`C:\SentinelleDonnees`) et **pool IIS dédié** : seul le compte de Sentinelle peut lire la base et la clé d'accès à la Freebox, pas les autres applications du serveur. `app`, `config`, `tools`, `certs` et `docs` sont en plus masqués par le `web.config` (et le `.htaccess` sous Apache).
+- **Données hors du site** (`C:\SentinelleDonnees`) et **pool IIS dédié** : seul le compte de Sentinelle peut lire la base et la clé d'accès à la Freebox, pas les autres applications du serveur (si elles ne peuvent pas modifier PHP : voir « Réserver le dossier de PHP aux administrateurs »). `app`, `config`, `tools`, `certs` et `docs` sont en plus masqués par le `web.config` (et le `.htaccess` sous Apache).
 - Sauvegardez `C:\SentinelleDonnees` : il contient la clé d'accès à votre Freebox (`freebox.json`). Traitez-le comme un trousseau de clés.
 
 ## Mise à jour de Sentinelle
 
-Relancez `INSTALLER.cmd` depuis la nouvelle version : les fichiers sont remplacés ; les données (`C:\SentinelleDonnees`) et `config\config.php` sont conservés.
+Sur le serveur, lancez le nouveau `Sentinelle-XDR-Setup-….exe` (ou l'`INSTALLER.cmd` du nouveau ZIP) : les fichiers sont remplacés ; les données (`C:\SentinelleDonnees`) et `config\config.php` sont conservés. Les postes de consultation n'ont rien à mettre à jour : ils ouvrent la console du serveur.
 
 ## Dépannage
 
-Commencez par le message du script et son journal (`journal-installation-sentinelle-….txt`, à côté d'`INSTALLER.cmd`). Sur le serveur lui-même, IIS affiche une page d'erreur détaillée : ouvrez la page fautive là.
+Commencez par le message affiché et par le journal (menu Démarrer › Sentinelle XDR › *Journaux d'installation*, ou `journal-installation-sentinelle-….txt` à côté d'`INSTALLER.cmd`). « Relancez l'installation » veut dire : le .exe en mode Serveur, ou `INSTALLER.cmd`. Sur le serveur lui-même, IIS affiche une page d'erreur détaillée : ouvrez la page fautive là.
 
 | Symptôme | Cause probable et solution |
 |---|---|
-| La fenêtre se ferme aussitôt, ou « l'exécution de scripts est désactivée » | ZIP non débloqué, ou stratégie imposée. Débloquez le ZIP puis ré-extrayez ; `Get-ExecutionPolicy -List` montre la stratégie imposée. |
+| Le .exe ne s'ouvre pas, « Windows a protégé votre ordinateur » | Fichier non signé : *Informations complémentaires* › *Exécuter quand même*. Bloqué sans ce choix : contrôle intelligent des applications (voir « Installation »). |
+| « PowerShell s'est arrêté sans résultat » pendant l'analyse | Une règle de sécurité du PC ou un antivirus bloque les scripts. Le ZIP et `INSTALLER.cmd` montrent le message exact. |
+| Le raccourci d'un poste affiche « Ce site est inaccessible » | PC serveur éteint ou en veille, ou adresse changée (bail DHCP statique). Relancez le .exe sur le poste pour corriger l'adresse. |
+| INSTALLER.cmd se ferme aussitôt, ou « l'exécution de scripts est désactivée » | ZIP non débloqué, ou stratégie imposée. Débloquez le ZIP puis ré-extrayez ; `Get-ExecutionPolicy -List` montre la stratégie imposée. |
 | Erreur **500.19** sur `/xdr/` | Un `web.config` est refusé : règle en double (déjà déclarée au niveau du serveur) ou section verrouillée. Le `web.config` de Sentinelle précède chaque règle d'un `<remove>` ; le message d'IIS nomme la ligne et le fichier en cause. |
-| Erreur **404.3**, ou le navigateur télécharge le `.php` | Le mappage `*.php` vers PHP manque : relancez `Installer-IIS-PHP.cmd` du tutoriel. |
+| Erreur **404.3**, ou le navigateur télécharge le `.php` | Le mappage `*.php` vers PHP manque : relancez l'installation, elle le remet. |
 | Erreur **500.21** | Fonctionnalité CGI d'IIS absente : Fonctionnalités Windows › IIS › Services World Wide Web › Fonctionnalités de développement d'applications › CGI. |
-| Erreur 500 « FastCGI process exited unexpectedly » | Visual C++ 2015-2022 x64 absent ou `php.ini` invalide : installez `vc_redist.x64.exe`, testez `C:\PHP\php-cgi.exe -v`. |
-| Erreur **401.3** | Le pool ne peut pas lire le dossier du site : relancez `INSTALLER.cmd`. |
+| Erreur 500 « FastCGI process exited unexpectedly » | Visual C++ 2015-2022 x64 absent ou `php.ini` invalide : testez `C:\PHP\php-cgi.exe -v`, puis relancez l'installation. |
+| Erreur **401.3** | Le pool ne peut pas lire le dossier du site : relancez l'installation. |
 | Erreur **503** | Le pool « SentinelleXDR » est arrêté : Gestionnaire IIS › Pools d'applications › Démarrer (Observateur d'événements › Système, source WAS, pour la cause). |
-| « Le dossier de données n'est pas accessible en écriture » | Le pool doit avoir « Modification » sur `C:\SentinelleDonnees`, et les visiteurs anonymes doivent tourner sous l'identité du pool : relancez `INSTALLER.cmd`. |
+| « Le dossier de données n'est pas accessible en écriture » | Le pool doit avoir « Modification » sur `C:\SentinelleDonnees`, et les visiteurs anonymes doivent tourner sous l'identité du pool : relancez l'installation. |
 | Avertissement OPcache au démarrage de PHP 8.5 | Ligne `zend_extension=opcache` restée dans `php.ini` : mettez-la en commentaire (le script le propose). |
 | « Réponse illisible du serveur » | PHP ne répond pas en JSON : ouvrez `http://localhost/xdr/api.php?action=health` sur le serveur. |
 | « Aucune Freebox trouvée » | Le PC doit être sur le réseau de la box. Essayez l'adresse `http://192.168.1.254` dans Paramètres › Freebox. |
@@ -253,7 +336,7 @@ Commencez par le message du script et son journal (`journal-installation-sentine
 | Test « cet appareil » : « envoi incomplet » | `post_max_size` de `php.ini` sous 8 Mo : le script le règle. |
 | Mot de passe perdu | Sur le serveur : `php C:\inetpub\wwwroot\xdr\tools\setup.php --password` |
 | Téléphone (double authentification) perdu | Utilisez un code de secours, ou sur le serveur : `php …\tools\setup.php --reset-2fa` |
-| La surveillance continue reste « inactive » | Planificateur de tâches › « Sentinelle XDR » › Historique : le dernier résultat doit valoir 0x0. Relancez `INSTALLER.cmd`. |
+| La surveillance continue reste « inactive » | Planificateur de tâches › « Sentinelle XDR » › Historique : le dernier résultat doit valoir 0x0. Relancez l'installation. |
 | Marche sur le serveur, pas depuis le téléphone | Profil réseau Public, pare-feu d'un antivirus, adresse du PC changée (bail DHCP statique), téléphone en 4G/5G ou sur le Wi-Fi invité. |
 
 Paramètres › **Diagnostic** vérifie automatiquement PHP, les extensions, les droits, HTTPS et la tâche planifiée.
@@ -266,7 +349,15 @@ Paramètres › **Diagnostic** vérifie automatiquement PHP, les extensions, les
 
 **Construit d'après la documentation et des projets publiés, à confirmer sur votre Freebox Ultra** : l'API Freebox OS (authentification, réseau, Wi-Fi, ports, UPnP, IPv6, système, Player) suit la bibliothèque de référence `freebox-api` et les définitions de types publiées. Le contrôle d'accès par profil (`network_control`) n'est pas documenté officiellement : il suit deux intégrations Home Assistant qui fonctionnent sur Freebox Ultra (`PUT` avec l'objet complet). La **création** d'un profil dédié (`POST profile/`) n'a pas d'exemple public : si elle échoue, créez le profil dans Freebox OS, le message vous y invite. Après chaque modification, Sentinelle relit la box pour vérifier que le changement a bien été appliqué, et le signale sinon. Les protections par enfant utilisent l'API officielle d'AdGuard Home (clients et services bloqués), testée ici contre une simulation : à confirmer avec votre installation.
 
-**Votre serveur tourne en PHP 8.5** : le code a été passé au crible des fonctions retirées ou dépréciées en PHP 8.4 et 8.5 (aucune trouvée), et les erreurs PHP ne s'affichent jamais dans les réponses. Il n'a pas pu tourner sous PHP 8.5 ici. **L'installeur** n'a pas pu tourner sur un vrai Windows : il a été contrôlé automatiquement et reprend les commandes déjà éprouvées sur ce serveur par Boussole et Missions.
+**L'installation, sur de vrais Windows neufs.** À chaque modification, GitHub construit le .exe et le ZIP, puis les essaie sur un **Windows 11** (ARM) et un **Windows Server 2025** (x64) sans PHP ([`installeur/essais/`](installeur/essais/)) :
+
+- l'assistant, piloté à l'écran : poste de consultation, serveur, avertissement quand un serveur existe déjà, désinstallation ;
+- l'installation complète d'IIS, de Visual C++ et de PHP 8.5, puis la création du mot de passe et toutes les pages en démonstration **sous PHP 8.5** ;
+- la tâche planifiée, les droits NTFS, le pare-feu, les fichiers internes invisibles, AdGuard Home ;
+- la **mise à jour d'une version 1.2.2** installée par le ZIP, à côté d'autres applications du même site IIS : données conservées, autres applications intactes ;
+- un `C:\PHP` créé à la main et un site ouvert en écriture à toutes les applications : l'avertissement, les commandes de ce guide, leur retour en arrière, et le refus fait ensuite à une autre application qui tente d'écrire.
+
+Limites : ces Windows sont en **anglais**, et il n'y a pas de Windows 11 sur processeur Intel ou AMD chez GitHub. Le script ne s'appuie sur aucun texte traduit (comptes, droits et fonctionnalités sont désignés par leur identifiant), mais les réglages particuliers de votre IIS et de votre `php.ini` n'ont pas pu être reproduits.
 
 Les sources sont dans [`docs/RECHERCHE.md`](docs/RECHERCHE.md).
 
@@ -274,7 +365,7 @@ Les sources sont dans [`docs/RECHERCHE.md`](docs/RECHERCHE.md).
 
 ```
 xdr/
-├─ INSTALLER.cmd         installation et mise à jour (double-clic)
+├─ INSTALLER.cmd         installation et mise à jour du serveur (double-clic, version ZIP)
 ├─ LISEZ-MOI.txt         l'installation en 6 étapes
 ├─ index.html            interface (une seule page)
 ├─ api.php               API JSON (point d'entrée unique, sessions, CSRF, audit)
@@ -286,7 +377,8 @@ xdr/
 │                        Dns.php (AdGuard Home), News.php (actualités), Notify.php, Auth.php, Db.php (SQLite), Http.php
 ├─ certs/freebox-ca.pem  autorités de certification Freebox (connexion HTTPS vérifiée)
 ├─ config/               config.sample.php (réglages de sécurité figés) ; installeur.php écrit par l'installeur
-├─ tools/                Installer-XDR.ps1, setup.php, collect.php
+├─ tools/                Installer-XDR.ps1, Installer-Prerequis.ps1 (IIS, Visual C++, PHP), setup.php, collect.php
+├─ installeur/           source du .exe (NSIS), construire.sh, essais automatiques sur Windows (absent du ZIP)
 └─ docs/                 RECHERCHE.md, captures
 
 C:\SentinelleDonnees\    base SQLite, sessions, clé d'accès Freebox (hors du site, réservé au pool)
