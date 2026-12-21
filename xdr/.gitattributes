@@ -8,3 +8,7 @@
 *.css text eol=lf
 *.html text eol=lf
 *.md text eol=lf
+*.nsi text eol=lf
+*.sh text eol=lf
+*.bmp binary
+*.ico binary

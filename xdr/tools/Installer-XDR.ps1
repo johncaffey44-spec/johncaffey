@@ -4,6 +4,10 @@
 
 .DESCRIPTION
     Double-cliquez sur INSTALLER.cmd : il demande les droits administrateur puis lance ce script.
+    L'installateur Sentinelle-XDR-Setup.exe lance ce même script (mode « Serveur »).
+
+    Sur un PC neuf, il propose d'abord d'installer ce qui manque (IIS, Visual C++, PHP 8.5) : voir
+    Installer-Prerequis.ps1. Un IIS ou un PHP déjà en place n'est jamais remplacé.
 
     Le script ANALYSE d'abord, affiche la liste des changements prévus ([à faire]) et attend votre accord (O)
     avant de modifier quoi que ce soit. Il peut être relancé sans risque : il ne refait que ce qui manque.
@@ -58,7 +62,13 @@
     Retire l'application, son pool et sa tâche planifiée. Les données sont conservées.
 
 .PARAMETER Oui
-    Ne demande aucune confirmation.
+    Ne demande aucune confirmation (AdGuard Home n'est alors installé qu'avec -AdGuard).
+
+.PARAMETER DossierJournal
+    Dossier du journal d'installation. Par défaut : à côté d'INSTALLER.cmd.
+
+.PARAMETER Rapport
+    Dossier où écrire un compte rendu (plan.txt, resume.ini) pour l'assistant d'installation .exe.
 
 .EXAMPLE
     .\Installer-XDR.ps1 -Simulation
@@ -86,7 +96,9 @@ param(
     [switch]$SansExtensions,
     [switch]$Simulation,
     [switch]$Desinstaller,
-    [switch]$Oui
+    [switch]$Oui,
+    [string]$DossierJournal = '',
+    [string]$Rapport = ''
 )
 
 Set-StrictMode -Version 1.0
@@ -101,6 +113,8 @@ $script:Etape = 0
 $script:Avertissements = New-Object 'System.Collections.Generic.List[string]'
 $script:Plan = New-Object 'System.Collections.Generic.List[string]'
 $script:ArretVolontaire = $false
+$script:FinNormale = $false
+$script:AdresseMaison = ''
 
 function Write-Etape([string]$Texte) {
     $script:Etape++
@@ -115,11 +129,53 @@ function Write-Attention([string]$Texte) {
 }
 function Add-Plan([string]$Texte) { $script:Plan.Add($Texte) }
 function Stop-Installation([string]$Texte) { $script:ArretVolontaire = $true; throw $Texte }
+# Fin sans erreur avant la dernière étape (simulation, ou installation refusée par l'utilisateur)
+function Stop-Normalement { $script:FinNormale = $true; throw 'Fin normale' }
 
 function Confirm-Choix([string]$Question) {
     if ($Oui) { return $true }
     $reponse = Read-Host ('    ' + $Question + ' (O/N)')
     return ($reponse -match '^\s*(o|oui|y|yes)\s*$')
+}
+
+function Add-PlanAdGuard {
+    if ($AdGuard -and -not $SansAdGuard -and -not (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'AdGuardHome\AdGuardHome.exe'))) {
+        Add-Plan 'installer AdGuard Home (dernière version officielle) comme service Windows et ouvrir le DNS, port 53, au seul réseau de la maison'
+    }
+}
+
+# Compte rendu pour l'assistant .exe : plan.txt (à afficher) et resume.ini, en UTF-16 pour garder les accents.
+function Write-Rapport([string]$Dossier, [int]$Code, [string]$Erreur) {
+    if (-not (Test-Path -LiteralPath $Dossier)) { New-Item -ItemType Directory -Path $Dossier -Force | Out-Null }
+    $lignes = New-Object 'System.Collections.Generic.List[string]'
+    if ($Erreur -ne '') {
+        $lignes.Add('L''INSTALLATION NE PEUT PAS CONTINUER')
+        $lignes.Add('')
+        $lignes.Add($Erreur)
+    } else {
+        $lignes.Add('CE QUI VA CHANGER SUR CE PC')
+        foreach ($ligne in $script:Plan) { $lignes.Add(''); $lignes.Add('  - ' + $ligne) }
+    }
+    if ($script:Avertissements.Count -gt 0) {
+        $lignes.Add('')
+        $lignes.Add('')
+        $lignes.Add('POINTS À REGARDER')
+        foreach ($ligne in $script:Avertissements) { $lignes.Add(''); $lignes.Add('  - ' + $ligne) }
+    }
+    $insecable = [string][char]160
+    $texte = ($lignes -join "`n") -replace ' (?=[:;?!»])', $insecable -replace '(?<=«) ', $insecable
+    $texte = ($texte -replace "`r?`n", "`r`n") + "`r`n"
+    [System.IO.File]::WriteAllText((Join-Path $Dossier 'plan.txt'), $texte, [System.Text.Encoding]::Unicode)
+    $resume = @(
+        '[Resultat]',
+        ('Code=' + $Code),
+        ('Erreur=' + ($Erreur -replace '\s+', ' ')),
+        ('Avertissements=' + $script:Avertissements.Count),
+        ('AdresseLocale=' + $script:UrlLocale),
+        ('AdresseMaison=' + $script:AdresseMaison),
+        ('Journal=' + $script:Journal)
+    )
+    [System.IO.File]::WriteAllText((Join-Path $Dossier 'resume.ini'), (($resume -join "`r`n") + "`r`n"), [System.Text.Encoding]::Unicode)
 }
 
 # =============================================================================
@@ -254,7 +310,7 @@ function Get-Diagnostic($Reponse) {
         return $m
     }
     if ($sous -eq '500.21') { return 'erreur IIS 500.21 : module FastCGI non reconnu. Fonctionnalités Windows > Internet Information Services > Services World Wide Web > Fonctionnalités de développement d''applications > CGI.' }
-    if ($sous -eq '404.3') { return 'erreur IIS 404.3 : IIS ne transmet pas les fichiers .php à PHP (mappage *.php absent). Relancez Installer-IIS-PHP.cmd du tutoriel.' }
+    if ($sous -eq '404.3') { return 'erreur IIS 404.3 : IIS ne transmet pas les fichiers .php à PHP (mappage *.php absent). Relancez l''installation : elle relie PHP à IIS.' }
     if ($sous -eq '401.3') { return ('erreur IIS 401.3 : le pool « ' + $NomPool + ' » ne peut pas lire ' + $script:SiteDir + ' (droits NTFS). Relancez ce script.') }
     if ($t -match '(?i)FastCGI process exited unexpectedly|processus FastCGI') { return ('PHP s''arrête dès le démarrage : Visual C++ 2015-2022 x64 absent ou php.ini invalide (testez ' + $script:PhpCgi + ' -v).') }
     if ($Reponse.Code -eq 503) { return ('erreur 503 : le pool « ' + $NomPool + ' » est arrêté ou s''arrête au démarrage (Gestionnaire IIS > Pools d''applications ; Observateur d''événements > Système, source WAS).') }
@@ -419,10 +475,57 @@ function Test-CouvertOpenBasedir([string]$Valeur, [string]$Chemin) {
     return $false
 }
 
+# Retire la tâche planifiée, l'application IIS, son pool et ses fichiers. Jamais les données.
+function Remove-Sentinelle([string]$IdApp, $Application, $Pool) {
+    Write-Etape 'Désinstallation'
+    Write-Info ('Application retirée  : ' + $siteDir)
+    Write-Info ('Données CONSERVÉES   : ' + $dataDir)
+    if ((Test-Path -LiteralPath $siteDir) -and -not ((Test-Path -LiteralPath (Join-Path $siteDir 'api.php')) -and (Test-Path -LiteralPath (Join-Path $siteDir 'app\bootstrap.php')))) {
+        Stop-Installation ($siteDir + ' ne ressemble pas à un dossier Sentinelle XDR : rien n''a été supprimé. Précisez -DossierSite.')
+    }
+    $confirme = $true
+    if ($Simulation) { $confirme = $false; Write-Info 'Simulation : rien n''est supprimé.' }
+    elseif (-not $Oui) { $confirme = ((Read-Host '    Tapez OUI pour confirmer') -ceq 'OUI') }
+    if ($confirme) {
+        $tache = $null
+        try { $tache = Get-ScheduledTask -TaskName $nomTache -ErrorAction Stop } catch { $tache = $null }
+        if ($null -ne $tache) { Unregister-ScheduledTask -TaskName $nomTache -Confirm:$false; Write-Ok 'Tâche planifiée supprimée' }
+        if ($null -ne $Application) {
+            $r = Invoke-Appcmd ('delete app ' + (Q $IdApp))
+            if ($r.Code -eq 0) { Write-Ok ('Application ' + $IdApp + ' retirée d''IIS') } else { Write-Attention ('Application non retirée : ' + $r.Texte) }
+        }
+        if ($null -ne $Pool -and @(Get-Applications | Where-Object { $_.Pool -ieq $NomPool }).Count -eq 0) {
+            $r = Invoke-Appcmd ('delete apppool ' + (Q $NomPool))
+            if ($r.Code -eq 0) { Write-Ok ('Pool « ' + $NomPool + ' » supprimé') } else { Write-Attention ('Pool non supprimé : ' + $r.Texte) }
+        }
+        if (Test-Path -LiteralPath $siteDir) {
+            if (Test-Path -LiteralPath (Join-Path $siteDir 'data')) {
+                Write-Attention ('Le dossier ' + (Join-Path $siteDir 'data') + ' contient des données : il est conservé, le reste de l''application est retiré.')
+                Get-ChildItem -LiteralPath $siteDir -Force | Where-Object { $_.Name -ne 'data' } | Remove-Item -Recurse -Force
+            } else {
+                Remove-Item -LiteralPath $siteDir -Recurse -Force
+            }
+            Write-Ok ('Application retirée de ' + $siteDir)
+        }
+        if (Get-NetFirewallRule -DisplayName $nomRegleHttp -ErrorAction SilentlyContinue) {
+            Write-Info ('Règle de pare-feu « ' + $nomRegleHttp + ' » conservée : vos autres applications web peuvent en dépendre.')
+        }
+        Write-Host ''
+        Write-Host ('  Vos données sont toujours dans ' + $dataDir + ' : supprimez-les vous-même, seulement si vous n''en avez plus besoin.') -ForegroundColor White
+    } elseif (-not $Simulation) {
+        Write-Info 'Désinstallation annulée : rien n''a été modifié.'
+    }
+}
+
 # =============================================================================
 # Droits administrateur : le script se relance lui-même avec élévation si nécessaire
 # =============================================================================
 
+if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+    # en 32 bits, System32 est redirigé vers SysWOW64 : appcmd et le registre ne seraient pas les bons
+    Write-Host 'Ce script doit être lancé avec PowerShell 64 bits : double-cliquez sur INSTALLER.cmd depuis l''Explorateur.' -ForegroundColor Red
+    exit 1
+}
 $principalCourant = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principalCourant.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Write-Host 'Droits administrateur nécessaires : Windows va vous les demander.' -ForegroundColor Yellow
@@ -450,10 +553,11 @@ if (-not $principalCourant.IsInRole([System.Security.Principal.WindowsBuiltInRol
 # Journal complet, à côté d'INSTALLER.cmd (sinon dans C:\ProgramData\SentinelleXDR)
 $script:Journal = $null
 $horodatage = Get-Date -Format 'yyyyMMdd-HHmmss'
-foreach ($dossierJournal in @((Split-Path -Parent $PSScriptRoot), (Join-Path $env:ProgramData 'SentinelleXDR'))) {
+foreach ($candidat in @($DossierJournal, (Split-Path -Parent $PSScriptRoot), (Join-Path $env:ProgramData 'SentinelleXDR'))) {
+    if ($candidat -eq '') { continue }
     try {
-        if (-not (Test-Path -LiteralPath $dossierJournal)) { New-Item -ItemType Directory -Path $dossierJournal -Force | Out-Null }
-        $essaiJournal = Join-Path $dossierJournal ('journal-installation-sentinelle-' + $horodatage + '.txt')
+        if (-not (Test-Path -LiteralPath $candidat)) { New-Item -ItemType Directory -Path $candidat -Force | Out-Null }
+        $essaiJournal = Join-Path $candidat ('journal-installation-sentinelle-' + $horodatage + '.txt')
         Start-Transcript -Path $essaiJournal -Force | Out-Null
         $script:Journal = $essaiJournal
         break
@@ -461,6 +565,7 @@ foreach ($dossierJournal in @((Split-Path -Parent $PSScriptRoot), (Join-Path $en
 }
 
 $codeSortie = 0
+$erreurFinale = ''
 $script:PoolArrete = $false
 $system32 = Join-Path $env:windir 'System32'
 $script:Appcmd = Join-Path $system32 'inetsrv\appcmd.exe'
@@ -469,6 +574,7 @@ $robocopy = Join-Path $system32 'robocopy.exe'
 $icacls = Join-Path $system32 'icacls.exe'
 $script:Icacls = $icacls
 $nomTache = 'Sentinelle XDR'
+$nomRegleHttp = 'Sentinelle XDR - HTTP réseau local'
 $adressesMaison = @('LocalSubnet', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', 'fe80::/10', 'fc00::/7')
 $script:UrlLocale = ''
 $script:Schema = 'http'
@@ -488,14 +594,47 @@ try {
     $siteDir = $script:SiteDir
     $dataDir = $script:DataDir
 
+    $fichierPrerequis = Join-Path $PSScriptRoot 'Installer-Prerequis.ps1'
+    if (-not (Test-Path -LiteralPath $fichierPrerequis)) { Stop-Installation ('Fichier manquant : ' + $fichierPrerequis + '. Décompressez TOUT le fichier ZIP (clic droit > Extraire tout), puis relancez INSTALLER.cmd.') }
+    . $fichierPrerequis
+    if (-not $Desinstaller) {
+        Write-Etape 'Prérequis : IIS, Visual C++ et PHP'
+        $prerequis = Get-Prerequis
+        if ($prerequis.Plan.Count -eq 0) {
+            Write-Ok ('IIS et PHP sont déjà installés et reliés (' + $prerequis.DossierPhp + ')')
+        } else {
+            foreach ($ligne in $prerequis.Plan) { Write-Host ('    [à faire] ' + $ligne) -ForegroundColor Magenta }
+            if ($Simulation) {
+                foreach ($ligne in $prerequis.Plan) { Add-Plan $ligne }
+                Add-Plan ('copier Sentinelle ' + (Get-VersionXdr $sourceDir) + ' dans ' + $siteDir + ' et en faire une application IIS à part, avec son propre compte Windows (pool « ' + $NomPool + ' »)')
+                Add-Plan ('créer ' + $dataDir + ' (données hors du site web, réservées à Sentinelle)')
+                Add-Plan ('programmer l''analyse du réseau chaque minute (tâche planifiée « ' + $nomTache + ' »)')
+                if (-not $SansPareFeu) { Add-Plan 'limiter l''accès au réseau de la maison (pare-feu Windows)' }
+                Add-PlanAdGuard
+                Write-Host ''
+                Write-Host '  Simulation terminée : la suite sera analysée une fois ces prérequis installés. Rien n''a été modifié.' -ForegroundColor White
+                Stop-Normalement
+            }
+            if (-not (Confirm-Choix 'Installer ces prérequis (sources officielles de Microsoft et de PHP) ?')) {
+                Write-Host ''
+                Write-Host '  Installation annulée : rien n''a été modifié.' -ForegroundColor White
+                Stop-Normalement
+            }
+            Install-Prerequis $prerequis $horodatage
+        }
+    }
+
     # =========================================================================
     # Le site IIS (commun à l'installation et à la désinstallation)
     # =========================================================================
     Write-Etape 'IIS et le site web'
-    $serviceIis = Get-Service -Name 'W3SVC' -ErrorAction SilentlyContinue
-    if ($null -eq $serviceIis -or -not (Test-Path -LiteralPath $script:Appcmd)) {
-        Stop-Installation 'IIS n''est pas installé. Suivez d''abord le tutoriel « Serveur web IIS + PHP sur Windows 11 Pro » (Installer-IIS-PHP.cmd).'
+    if (-not (Test-IisPresent)) {
+        if (-not $Desinstaller) { Stop-Installation 'IIS n''est pas installé sur ce PC.' }
+        Write-Info 'IIS n''est plus installé : il reste la tâche planifiée et les fichiers de Sentinelle.'
+        Remove-Sentinelle '' $null $null
+        Stop-Normalement
     }
+    $serviceIis = Get-Service -Name 'W3SVC'
     foreach ($composant in @((Join-Path $system32 'inetsrv\iisfcgi.dll'), $robocopy, $icacls)) {
         if (-not (Test-Path -LiteralPath $composant)) { Stop-Installation ('Composant Windows introuvable : ' + $composant + ' (IIS avec CGI/FastCGI est-il installé ? sinon erreur 500.21)') }
     }
@@ -554,45 +693,7 @@ try {
     foreach ($p in $pools) { if ($p.Nom -ieq $NomPool) { $pool = $p } }
 
     if ($Desinstaller) {
-        # =====================================================================
-        # Désinstallation : application, pool, tâche (jamais les données)
-        # =====================================================================
-        Write-Etape 'Désinstallation'
-        Write-Info ('Application retirée  : ' + $siteDir + ' (' + $idApp + ')')
-        Write-Info ('Données CONSERVÉES   : ' + $dataDir)
-        if ((Test-Path -LiteralPath $siteDir) -and -not ((Test-Path -LiteralPath (Join-Path $siteDir 'api.php')) -and (Test-Path -LiteralPath (Join-Path $siteDir 'app\bootstrap.php')))) {
-            Stop-Installation ($siteDir + ' ne ressemble pas à un dossier Sentinelle XDR : rien n''a été supprimé. Précisez -DossierSite.')
-        }
-        $confirme = $true
-        if ($Simulation) { $confirme = $false; Write-Info 'Simulation : rien n''est supprimé.' }
-        elseif (-not $Oui) { $confirme = ((Read-Host '    Tapez OUI pour confirmer') -ceq 'OUI') }
-        if ($confirme) {
-            $tache = $null
-            try { $tache = Get-ScheduledTask -TaskName $nomTache -ErrorAction Stop } catch { $tache = $null }
-            if ($null -ne $tache) { Unregister-ScheduledTask -TaskName $nomTache -Confirm:$false; Write-Ok 'Tâche planifiée supprimée' }
-            if ($null -ne $application) {
-                $r = Invoke-Appcmd ('delete app ' + (Q $idApp))
-                if ($r.Code -eq 0) { Write-Ok ('Application ' + $idApp + ' retirée d''IIS') } else { Write-Attention ('Application non retirée : ' + $r.Texte) }
-            }
-            $autres = @(Get-Applications | Where-Object { $_.Pool -ieq $NomPool })
-            if ($null -ne $pool -and $autres.Count -eq 0) {
-                $r = Invoke-Appcmd ('delete apppool ' + (Q $NomPool))
-                if ($r.Code -eq 0) { Write-Ok ('Pool « ' + $NomPool + ' » supprimé') } else { Write-Attention ('Pool non supprimé : ' + $r.Texte) }
-            }
-            if (Test-Path -LiteralPath $siteDir) {
-                if (Test-Path -LiteralPath (Join-Path $siteDir 'data')) {
-                    Write-Attention ('Le dossier ' + (Join-Path $siteDir 'data') + ' contient des données : il est conservé, le reste de l''application est retiré.')
-                    Get-ChildItem -LiteralPath $siteDir -Force | Where-Object { $_.Name -ne 'data' } | Remove-Item -Recurse -Force
-                } else {
-                    Remove-Item -LiteralPath $siteDir -Recurse -Force
-                }
-                Write-Ok ('Application retirée de ' + $siteDir)
-            }
-            Write-Host ''
-            Write-Host ('  Vos données sont toujours dans ' + $dataDir + ' : supprimez-les vous-même, seulement si vous n''en avez plus besoin.') -ForegroundColor White
-        } elseif (-not $Simulation) {
-            Write-Info 'Désinstallation annulée : rien n''a été modifié.'
-        }
+        Remove-Sentinelle $idApp $application $pool
     } else {
         # =====================================================================
         # 1. Analyse (rien n'est modifié)
@@ -611,22 +712,19 @@ try {
         $versionSite = Get-VersionXdr $siteDir
         if ($versionSite -eq '') { Write-Ok ('Sentinelle ' + $versionSource + ' : première installation') }
         elseif ($sourceDir -ieq $siteDir) { Write-Ok ('Sentinelle ' + $versionSite + ' : fichiers déjà en place dans le site') }
+        elseif ([version]$versionSite -gt [version]$versionSource) { Write-Attention ('La version installée (' + $versionSite + ') est plus récente que celle-ci (' + $versionSource + ') : continuer la remplacerait par l''ancienne.') }
         else { Write-Ok ('Sentinelle ' + $versionSite + ' déjà installée : mise à jour vers ' + $versionSource) }
         if ($sourceDir -ine $siteDir) { Add-Plan ('copier Sentinelle ' + $versionSource + ' dans ' + $siteDir + ' (jamais config\config.php ni les données)') }
 
         Write-Etape 'PHP'
-        $r = Invoke-Appcmd 'list config /section:system.webServer/fastCgi'
-        $phpCgiIis = ''
-        if ($r.Texte -match '(?i)fullPath="([^"]*php-cgi\.exe)"') { $phpCgiIis = [Environment]::ExpandEnvironmentVariables($Matches[1]) }
-        if ($DossierPHP -ne '') { $phpDir = Get-CheminComplet $DossierPHP }
-        elseif ($phpCgiIis -ne '') { $phpDir = Split-Path -Parent (Get-CheminComplet $phpCgiIis) }
-        else { $phpDir = 'C:\PHP' }
+        $phpCgiIis = Get-PhpCgiIis
+        $phpDir = Get-DossierPhp $phpCgiIis
         $php = Join-Path $phpDir 'php.exe'
         $script:PhpCgi = Join-Path $phpDir 'php-cgi.exe'
-        if (-not (Test-Path -LiteralPath $php)) { Stop-Installation ('php.exe introuvable dans ' + $phpDir + '. Installez d''abord IIS + PHP (tutoriel « Serveur web IIS + PHP »), ou précisez -DossierPHP.') }
+        if (-not (Test-Path -LiteralPath $php)) { Stop-Installation ('php.exe introuvable dans ' + $phpDir + '. Précisez son dossier avec -DossierPHP.') }
         if (-not (Test-Path -LiteralPath $script:PhpCgi)) { Stop-Installation ('php-cgi.exe introuvable dans ' + $phpDir + '.') }
-        if ($phpCgiIis -eq '') { Write-Attention ('IIS n''a aucune application FastCGI vers php-cgi.exe (erreur 404.3 ou 500 à prévoir) : relancez Installer-IIS-PHP.cmd du tutoriel.') }
-        elseif ((Get-CheminComplet $phpCgiIis) -ine $script:PhpCgi) { Write-Attention ('IIS utilise ' + $phpCgiIis + ' et non ' + $script:PhpCgi + ' : vérifiez -DossierPHP.') }
+        if ($phpCgiIis -eq '') { Write-Attention ('IIS n''a aucune application FastCGI vers php-cgi.exe (erreur 404.3 ou 500 à prévoir) : relancez l''installation.') }
+        elseif ($phpCgiIis -ine $script:PhpCgi) { Write-Attention ('IIS utilise ' + $phpCgiIis + ' et non ' + $script:PhpCgi + ' : vérifiez -DossierPHP.') }
         $r = Invoke-Natif $php @('-n', '-r', 'echo PHP_VERSION;')
         $versionPhp = Get-DerniereLigne $r
         if ($versionPhp -notmatch '^(\d+)\.(\d+)') { Stop-Installation ('PHP ne démarre pas (' + (Get-Debut $r.Texte) + ') : cause habituelle, Visual C++ 2015-2022 x64 absent (vc_redist.x64.exe de Microsoft).') }
@@ -647,7 +745,7 @@ try {
         if (-not (Test-Path -LiteralPath $ini)) { Stop-Installation ('php.ini introuvable (' + $ini + ') : copiez php.ini-production en php.ini dans ' + $phpDir + '.') }
         Write-Ok ('PHP ' + $versionPhp + ' (' + $phpDir + '), configuration ' + $ini)
         $r = Invoke-Appcmd ('list config ' + (Q ($NomSite + '/')) + ' /section:system.webServer/handlers')
-        if ($r.Texte -notmatch 'path="\*\.php"') { Write-Attention 'Aucun gestionnaire *.php dans IIS (erreur 404.3 à prévoir) : relancez Installer-IIS-PHP.cmd du tutoriel.' }
+        if ($r.Texte -notmatch 'path="\*\.php"') { Write-Attention 'Aucun gestionnaire *.php dans IIS (erreur 404.3 à prévoir) : relancez l''installation.' }
         else { Write-Ok 'Les fichiers .php sont confiés à PHP (FastCGI)' }
 
         # extensions et réglages de php.ini (fichier lu octet par octet : le reste reste identique)
@@ -778,11 +876,12 @@ try {
                         Write-Ok ('Règle « ' + $regle.DisplayName + ' » : limitée au réseau local')
                     }
                 }
-                if ($regles80.Count -eq 0) { Add-Plan 'ouvrir le port 80 au seul réseau de la maison (règle « Sentinelle XDR - HTTP réseau local »)' }
+                if ($regles80.Count -eq 0) { Add-Plan ('ouvrir le port 80 au seul réseau de la maison (règle « ' + $nomRegleHttp + ' »)') }
             } catch {
                 Write-Attention ('Lecture du pare-feu impossible : ' + $_.Exception.Message)
             }
         }
+        Add-PlanAdGuard
         # veille : Sentinelle ne surveille rien pendant que le PC dort (choix laissé à l'utilisateur)
         try {
             $planActif = Get-CimInstance -Namespace 'root\cimv2\power' -ClassName Win32_PowerPlan -Filter 'IsActive = TRUE' -ErrorAction Stop | Select-Object -First 1
@@ -859,8 +958,8 @@ try {
 
             if ($sourceDir -ine $siteDir) {
                 $copie = Invoke-Natif $robocopy @($sourceDir, $siteDir, '/E', '/R:2', '/W:2', '/NP', '/NFL', '/NDL', '/NJH', '/NJS',
-                    '/XD', 'data', 'docs', '.git', '.github',
-                    '/XF', 'config.php', 'installeur.php', '*.md', 'LISEZ-MOI.txt', 'INSTALLER.cmd', 'Installer-XDR.ps1', 'journal-installation-*.txt', '*.avant-sentinelle-*', '.gitattributes', '.gitignore', 'Thumbs.db', 'desktop.ini')
+                    '/XD', 'data', 'docs', 'installeur', '.git', '.github',
+                    '/XF', 'config.php', 'installeur.php', '*.md', 'LISEZ-MOI.txt', 'INSTALLER.cmd', 'Installer-XDR.ps1', 'Installer-Prerequis.ps1', 'journal-installation-*.txt', '*.avant-sentinelle-*', '.gitattributes', '.gitignore', 'Thumbs.db', 'desktop.ini')
                 if ($copie.Code -ge 8) { Stop-Installation ('La copie a échoué (robocopy, code ' + $copie.Code + ') : ' + $copie.Texte) }
                 if (-not (Test-Path -LiteralPath (Join-Path $siteDir 'api.php'))) { Stop-Installation ('Copie incomplète : api.php absent de ' + $siteDir) }
                 foreach ($vieux in @('tools\Installer-XDR.cmd', 'tools\Installer-XDR.ps1', 'INSTALLER.cmd', 'README.md', 'LISEZ-MOI.txt')) {
@@ -1022,7 +1121,7 @@ try {
                 }
                 if ($regles80.Count -eq 0) {
                     try {
-                        New-NetFirewallRule -DisplayName 'Sentinelle XDR - HTTP réseau local' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 80 -Profile 'Domain, Private' -RemoteAddress $adressesMaison -ErrorAction Stop | Out-Null
+                        New-NetFirewallRule -DisplayName $nomRegleHttp -Direction Inbound -Action Allow -Protocol TCP -LocalPort 80 -Profile 'Domain, Private' -RemoteAddress $adressesMaison -ErrorAction Stop | Out-Null
                         Write-Ok 'Port 80 ouvert au seul réseau de la maison'
                     } catch { Write-Attention ('Règle de pare-feu non créée : ' + $_.Exception.Message) }
                 }
@@ -1037,13 +1136,18 @@ try {
                 $agExe = Join-Path $agDir 'AdGuardHome.exe'
                 if (Test-Path -LiteralPath $agExe) {
                     Write-Ok ('AdGuard Home est déjà installé (' + $agDir + ')')
-                } elseif ($AdGuard -or (Confirm-Choix 'Installer AdGuard Home (gratuit, officiel, service Windows) sur ce PC ?')) {
+                } elseif ($AdGuard -or (-not $Oui -and (Confirm-Choix 'Installer AdGuard Home (gratuit, officiel, service Windows) sur ce PC ?'))) {
+                    $travailAg = Join-Path $env:ProgramFiles ('SentinelleXDR-telechargements-' + $horodatage)
                     try {
-                        $zip = Join-Path $env:TEMP 'AdGuardHome_windows_amd64.zip'
-                        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-                        Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/AdguardTeam/AdGuardHome/releases/latest/download/AdGuardHome_windows_amd64.zip' -OutFile $zip
-                        Expand-Archive -Path $zip -DestinationPath $env:ProgramFiles -Force
-                        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+                        New-Item -ItemType Directory -Path $travailAg -Force | Out-Null
+                        $sourceAg = 'https://github.com/AdguardTeam/AdGuardHome/releases/latest/download/'
+                        $nomZip = 'AdGuardHome_windows_amd64.zip'
+                        $zip = Join-Path $travailAg $nomZip
+                        $sommes = Join-Path $travailAg 'checksums.txt'
+                        if (-not (Get-Fichier ($sourceAg + 'checksums.txt') $sommes) -or -not (Get-Fichier ($sourceAg + $nomZip) $zip)) { throw ('téléchargement impossible (' + $script:ErreurReseau + ')') }
+                        if ([System.IO.File]::ReadAllText($sommes) -notmatch ('(?im)^([0-9a-f]{64})\s+\*?(?:\./)?' + [regex]::Escape($nomZip) + '\s*$')) { throw 'empreinte officielle introuvable dans checksums.txt' }
+                        if (-not (Test-Empreinte $zip $Matches[1])) { throw 'l''empreinte SHA-256 du fichier téléchargé ne correspond pas : fichier refusé' }
+                        Expand-Archive -LiteralPath $zip -DestinationPath $env:ProgramFiles -Force
                         $r = Invoke-Natif $agExe @('-s', 'install')
                         if ($r.Code -ne 0) { Write-Attention ('AdGuard Home : l''installation du service a renvoyé le code ' + $r.Code + ' : ' + (Get-Debut $r.Texte)) }
                         else { Write-Ok 'AdGuard Home installé comme service Windows' }
@@ -1056,7 +1160,11 @@ try {
                         Write-Ok 'Pare-feu : DNS (port 53) ouvert au seul réseau de la maison'
                         Write-Info 'Ouvrez http://127.0.0.1:3000/ : interface d''administration sur le PORT 3000 (IIS occupe le port 80), DNS sur le port 53, puis créez un identifiant.'
                         Write-Info 'Ensuite : Sentinelle > Paramètres > Navigation (DNS) : http://127.0.0.1:3000 + cet identifiant, puis l''onglet Enfants.'
-                    } catch { Write-Attention ('AdGuard Home non installé : ' + $_.Exception.Message + ' (vous pourrez le faire plus tard, voir le guide).') }
+                    } catch {
+                        Write-Attention ('AdGuard Home non installé : ' + $_.Exception.Message + ' (vous pourrez le faire plus tard, voir le guide).')
+                    } finally {
+                        Remove-Item -LiteralPath $travailAg -Recurse -Force -ErrorAction SilentlyContinue
+                    }
                 } else {
                     Write-Info 'Étape passée : vous pourrez l''installer plus tard (relancez avec -AdGuard).'
                 }
@@ -1070,6 +1178,10 @@ try {
             Write-Host ('  Sur ce PC (création du mot de passe, la première fois) : ' + $script:UrlLocale) -ForegroundColor White
             $ipv4 = @()
             try { $ipv4 = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop | Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.)' } | Sort-Object -Property InterfaceIndex | Select-Object -ExpandProperty IPAddress) } catch { $ipv4 = @() }
+            $ipMaison = ''
+            try { $ipMaison = [string](@(Get-NetIPConfiguration -ErrorAction Stop | Where-Object { $null -ne $_.IPv4DefaultGateway -and [string]$_.NetAdapter.Status -eq 'Up' })[0].IPv4Address[0].IPAddress) } catch { $ipMaison = '' }
+            if ($ipMaison -eq '' -and $ipv4.Count -gt 0) { $ipMaison = [string]$ipv4[0] }
+            if ($ipMaison -ne '') { $script:AdresseMaison = $script:Schema + '://' + $ipMaison + $suffixePort + $cheminUrl }
             foreach ($ip in $ipv4) {
                 $libelle = 'Depuis la maison (téléphone, tablette, PC)'
                 if ($ip -match '^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.') { $libelle = 'Par le VPN Tailscale                     ' }
@@ -1084,16 +1196,19 @@ try {
         }
     }
 } catch {
-    $codeSortie = 1
-    Write-Host ''
-    if ($script:ArretVolontaire) {
-        Write-Host ('  ARRÊT : ' + $_.Exception.Message) -ForegroundColor Red
-    } else {
-        Write-Host ('  ERREUR INATTENDUE : ' + $_.Exception.Message) -ForegroundColor Red
-        Write-Host ('  ' + $_.InvocationInfo.PositionMessage) -ForegroundColor DarkGray
+    if (-not $script:FinNormale) {
+        $codeSortie = 1
+        $erreurFinale = [string]$_.Exception.Message
+        Write-Host ''
+        if ($script:ArretVolontaire) {
+            Write-Host ('  ARRÊT : ' + $erreurFinale) -ForegroundColor Red
+        } else {
+            Write-Host ('  ERREUR INATTENDUE : ' + $erreurFinale) -ForegroundColor Red
+            Write-Host ('  ' + $_.InvocationInfo.PositionMessage) -ForegroundColor DarkGray
+        }
+        Write-Host ''
+        Write-Host '  Vos données n''ont pas été touchées. Corrigez le problème indiqué puis relancez l''installation : elle reprend là où il faut.' -ForegroundColor Yellow
     }
-    Write-Host ''
-    Write-Host '  Vos données n''ont pas été touchées. Corrigez le problème indiqué puis relancez INSTALLER.cmd : il reprend là où il faut.' -ForegroundColor Yellow
 } finally {
     if ($script:PoolArrete) {
         $redemarrage = Invoke-Appcmd ('start apppool /apppool.name:' + $NomPool)
@@ -1109,6 +1224,9 @@ try {
         Write-Host ''
         Write-Host ('  Journal complet : ' + $script:Journal) -ForegroundColor DarkGray
         try { Stop-Transcript | Out-Null } catch { }
+    }
+    if ($Rapport -ne '') {
+        try { Write-Rapport $Rapport $codeSortie $erreurFinale } catch { Write-Host ('  Compte rendu non écrit : ' + $_.Exception.Message) -ForegroundColor Yellow }
     }
 }
 exit $codeSortie

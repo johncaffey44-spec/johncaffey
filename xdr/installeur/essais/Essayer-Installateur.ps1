@@ -1,0 +1,257 @@
+﻿<#
+    Essai complet de l'installateur sur un vrai Windows, lancé par .github/workflows/sentinelle-installateur.yml.
+
+    Il installe, met à jour et retire un serveur entier (IIS, PHP, AdGuard Home, pare-feu) : il refuse donc de tourner
+    ailleurs que sur les machines jetables de GitHub Actions.
+#>
+param(
+    [Parameter(Mandatory = $true)][string]$Dossier,   # contient le .exe et le .zip construits
+    [string]$Resultats = 'resultats'                  # photos des pages et journaux
+)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Essai réservé à GitHub Actions : il modifie Windows en profondeur.' }
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+
+$setup = (Get-ChildItem (Join-Path $Dossier 'Sentinelle-XDR-Setup-*.exe'))[0].FullName
+$zip = (Get-ChildItem (Join-Path $Dossier 'Sentinelle-XDR-*.zip'))[0].FullName
+$version = $setup -replace '^.*-(\d+\.\d+\.\d+)\.exe$', '$1'
+$programme = Join-Path $env:ProgramFiles 'Sentinelle XDR'
+$desinstaller = Join-Path $programme 'Desinstaller.exe'
+$menu = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'
+$bureau = Join-Path $env:PUBLIC 'Desktop'
+$cleProduit = 'HKLM:\Software\Sentinelle XDR'
+$cleDesinstallation = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SentinelleXDR'
+$appcmd = Join-Path $env:windir 'System32\inetsrv\appcmd.exe'
+$base = 'http://localhost/xdr/'
+New-Item -ItemType Directory -Path $Resultats -Force | Out-Null
+$Resultats = (Resolve-Path $Resultats).Path
+. (Join-Path $PSScriptRoot 'Assistant-Ecran.ps1')
+$script:DossierPhotos = $Resultats
+$script:Echecs = New-Object 'System.Collections.Generic.List[string]'
+
+function Titre([string]$Texte) { Write-Host ''; Write-Host ('=== ' + $Texte + ' ===') }
+function Verifier([string]$Quoi, $Vrai, $Constat = '') {
+    if ($Vrai) { Write-Host ('  OK      ' + $Quoi); return }
+    Write-Host ('::error::' + $Quoi + ' [' + ([string]$Constat -replace '\s+', ' ') + ']')
+    $script:Echecs.Add($Quoi)
+}
+function Lancer([string]$Programme, [string]$Arguments) {
+    $chrono = [System.Diagnostics.Stopwatch]::StartNew()
+    $p = Start-Process -FilePath $Programme -ArgumentList $Arguments -Wait -PassThru
+    Write-Host ('  > ' + (Split-Path -Leaf $Programme) + ' ' + $Arguments + ' : code ' + $p.ExitCode + ', ' + [int]$chrono.Elapsed.TotalSeconds + ' s')
+    return $p.ExitCode
+}
+function Natif([string]$Programme, [string[]]$Arguments) {
+    $ErrorActionPreference = 'Continue'
+    return ((& $Programme @Arguments 2>&1 | ForEach-Object { [string]$_ }) -join "`n")
+}
+function Demander([string]$Url, [hashtable]$Options = @{}) {
+    try {
+        $r = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 90 @Options
+        return [pscustomobject]@{ Code = [int]$r.StatusCode; Texte = [string]$r.Content }
+    } catch {
+        $code = 0
+        if ($null -ne $_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
+        return [pscustomobject]@{ Code = $code; Texte = [string]$_.Exception.Message }
+    }
+}
+function Donnees([string]$Action) {
+    $r = Demander ($base + 'api.php?action=' + $Action)
+    try { return ($r.Texte | ConvertFrom-Json).data } catch { return $null }
+}
+function Montrer-Journal {
+    $j = Get-ChildItem (Join-Path $programme 'journaux') -Filter '*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+    if ($null -eq $j) { Write-Host '  (aucun journal)'; return }
+    Copy-Item $j.FullName $Resultats -Force
+    Write-Host ('::group::' + $j.Name); Get-Content $j.FullName -Encoding UTF8 | ForEach-Object { Write-Host $_ }; Write-Host '::endgroup::'
+}
+function Raccourci([string]$Fichier) {
+    if (-not (Test-Path -LiteralPath $Fichier)) { return $null }
+    return (New-Object -ComObject WScript.Shell).CreateShortcut($Fichier)
+}
+
+# Tout ce qui doit être vrai d'un serveur installé.
+function Controler-Serveur([bool]$MotDePasseACreer) {
+    $sante = Demander ($base + 'api.php?action=health')
+    $d = $null
+    try { $d = ($sante.Texte | ConvertFrom-Json).data } catch { }
+    Verifier 'Sentinelle répond' ($sante.Code -eq 200 -and $null -ne $d) ([string]$sante.Code + ' ' + $sante.Texte)
+    if ($null -eq $d) { return }
+    Write-Host ('          version ' + $d.version + ', PHP ' + $d.php + ', pool ' + $d.pool + ', données ' + $d.data_dir)
+    Verifier 'version installée' ($d.version -eq $version) $d.version
+    Verifier 'données hors du site, écriture possible' ($d.writable -and $d.data_dir -eq 'C:\SentinelleDonnees') $d.data_dir
+    Verifier 'pool d''applications à part' ($d.pool -eq 'SentinelleXDR') $d.pool
+    Verifier 'aucune extension PHP manquante' (@($d.missing).Count -eq 0) (@($d.missing) -join ',')
+    $s = Donnees 'session'
+    if ($MotDePasseACreer) { Verifier 'mot de passe à créer' $s.needs_setup }
+    else { Verifier 'mot de passe et données conservés' (-not $s.needs_setup) }
+    foreach ($interne in @('config/installeur.php', 'app/bootstrap.php', 'tools/setup.php', 'certs/freebox-ca.pem', 'config/config.sample.php')) {
+        $r = Demander ($base + $interne)
+        Verifier ('invisible depuis un navigateur : ' + $interne) ($r.Code -eq 404) $r.Code
+    }
+    Verifier 'page d''accueil et script servis' ((Demander $base).Texte -match 'Sentinelle' -and (Demander ($base + 'assets/app.js')).Code -eq 200)
+
+    $acl = Get-Acl 'C:\SentinelleDonnees'
+    $comptes = @($acl.Access | ForEach-Object { [string]$_.IdentityReference }) | Sort-Object -Unique
+    Verifier 'données réservées au pool, au système et aux administrateurs' ($acl.AreAccessRulesProtected -and $comptes.Count -eq 3 -and (@($comptes) -match 'SentinelleXDR').Count -eq 1) ($comptes -join ', ')
+    $limite = (Get-Date).AddSeconds(100)
+    do { Start-Sleep -Seconds 4; $tache = Get-ScheduledTaskInfo -TaskName 'Sentinelle XDR' } until ($tache.LastTaskResult -eq 0 -or (Get-Date) -gt $limite)
+    Verifier 'analyse programmée chaque minute, dernier résultat 0' ($tache.LastTaskResult -eq 0) $tache.LastTaskResult
+    $larges = @(Get-NetFirewallPortFilter | Where-Object { $_.Protocol -eq 'TCP' -and @($_.LocalPort) -contains '80' } | Get-NetFirewallRule |
+        Where-Object { [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Allow' -and [string]$_.Enabled -eq 'True' -and @(($_ | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any' })
+    Verifier 'port 80 ouvert au seul réseau de la maison' ($larges.Count -eq 0) (@($larges | ForEach-Object { $_.DisplayName }) -join ', ')
+    $config = Natif $appcmd @('list', 'config', '/section:system.webServer/fastCgi')
+    Verifier 'une seule déclaration de PHP dans IIS' ([regex]::Matches($config, 'php-cgi\.exe').Count -eq 1) $config
+    $console = Raccourci (Join-Path $menu 'Sentinelle XDR\Sentinelle XDR.lnk')
+    Verifier 'raccourci du menu Démarrer' ($null -ne $console -and $console.Arguments -eq ('--app="' + $base + '"')) $console.Arguments
+}
+
+# =============================================================================
+Titre 'Ce PC'
+$os = Get-CimInstance Win32_OperatingSystem
+Write-Host ('  ' + $os.Caption + ' ' + $os.Version + ', ' + $env:PROCESSOR_ARCHITECTURE + ', PowerShell ' + $PSVersionTable.PSVersion + ', ' + (Get-Culture).Name)
+$iisAuDepart = $null -ne (Get-Service W3SVC -ErrorAction SilentlyContinue)
+$cleVisualC = 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64'
+Write-Host ('  IIS présent : ' + $iisAuDepart + ', C:\PHP présent : ' + (Test-Path 'C:\PHP') + ', Visual C++ : ' + (Get-ItemProperty $cleVisualC -ErrorAction SilentlyContinue).Version)
+Write-Host ('  Port 80 : ' + (@(Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue).Count) + ' programme(s) à l''écoute')
+# comme sur un PC neuf : l'installateur doit télécharger Visual C++, vérifier sa signature et l'installer
+Remove-Item $cleVisualC -ErrorAction SilentlyContinue
+
+Titre 'Syntaxe des scripts (analyseur de Windows PowerShell)'
+$racine = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+foreach ($f in @(Get-ChildItem (Join-Path $racine 'tools\*.ps1')) + @(Get-ChildItem (Join-Path $PSScriptRoot '*.ps1'))) {
+    $jetons = $null; $erreurs = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$jetons, [ref]$erreurs)
+    Verifier $f.Name (@($erreurs).Count -eq 0) (@($erreurs | ForEach-Object { [string]$_.Extent.StartLineNumber + ' ' + $_.Message }) -join ' ; ')
+}
+
+Titre 'Version ZIP : simulation sur un PC neuf'
+$dossierZip = Join-Path $env:RUNNER_TEMP 'zip (1)'
+Expand-Archive -LiteralPath $zip -DestinationPath $dossierZip
+$rapport = Join-Path $env:RUNNER_TEMP 'rapport'
+$code = Lancer 'powershell.exe' ('-NoProfile -ExecutionPolicy Bypass -File "' + $dossierZip + '\xdr\tools\Installer-XDR.ps1" -Simulation -Oui -AdGuard -Rapport "' + $rapport + '"')
+$plan = [System.IO.File]::ReadAllText((Join-Path $rapport 'plan.txt'))
+Write-Host $plan
+Verifier 'simulation réussie' ($code -eq 0) $code
+Verifier 'le plan annonce IIS, PHP, Visual C++ et AdGuard Home' ($plan -match 'activer IIS' -and $plan -match 'PHP 8\.5' -and $plan -match 'Visual C\+\+' -and $plan -match 'AdGuard Home')
+Verifier 'rien n''a été modifié' (-not (Test-Path 'C:\PHP') -and -not (Test-Path 'C:\SentinelleDonnees') -and ($null -ne (Get-Service W3SVC -ErrorAction SilentlyContinue)) -eq $iisAuDepart)
+
+# =============================================================================
+Titre 'Poste de consultation, en silence'
+Verifier 'sans adresse : refusé' ((Lancer $setup '/S /MODE=poste') -eq 2)
+Verifier 'adresse de ce PC : refusée' ((Lancer $setup '/S /MODE=poste /SERVEUR=http://localhost/xdr/') -eq 2)
+Verifier 'installation' ((Lancer $setup '/S /MODE=poste /SERVEUR=http://192.168.1.10/xdr/#/settings') -eq 0)
+foreach ($fichier in @((Join-Path $menu 'Sentinelle XDR.lnk'), (Join-Path $bureau 'Sentinelle XDR.lnk'))) {
+    $l = Raccourci $fichier
+    Verifier ('raccourci ' + $fichier) ($null -ne $l -and $l.TargetPath -match 'msedge\.exe$' -and $l.Arguments -eq '--app="http://192.168.1.10/xdr/"') ($l.TargetPath + ' ' + $l.Arguments)
+}
+$fiche = Get-ItemProperty $cleDesinstallation
+Verifier 'présent dans « Applications installées »' ($fiche.DisplayName -eq 'Sentinelle XDR (poste de consultation)' -and $fiche.DisplayVersion -eq $version) $fiche.DisplayName
+Verifier 'ni IIS, ni PHP, ni données sur un poste' (-not (Test-Path 'C:\PHP') -and -not (Test-Path 'C:\SentinelleDonnees'))
+[void](Lancer $desinstaller '/S')
+Verifier 'désinstallation sans trace' (-not (Test-Path $programme) -and -not (Test-Path $cleProduit) -and -not (Test-Path $cleDesinstallation) -and @(Get-ChildItem $menu, $bureau -Filter 'Sentinelle*').Count -eq 0)
+
+Titre 'Poste de consultation, à l''écran'
+Open-Assistant $setup
+Verifier 'accueil' ($null -ne (Wait-Texte '^Installer Sentinelle XDR$')); Save-Photo '01-accueil'
+[void](Push-Bouton '^Suivant')
+Verifier 'choix du rôle' ($null -ne (Wait-Texte '^Rôle de ce PC$')); Save-Photo '02-role'
+[void](Push-Bouton '^Poste de consultation'); [void](Push-Bouton '^Suivant')
+Verifier 'adresse du serveur' ($null -ne (Wait-Texte '^Adresse du serveur$'))
+Set-Champ '192.168.254.10'; [void](Push-Bouton '^Tester')
+Verifier 'serveur absent : dit clairement' ($null -ne (Wait-Texte '^Aucune réponse de Sentinelle')); Save-Photo '03-adresse'
+[void](Push-Bouton '^Installer'); [void](Wait-Texte '^Aucun serveur Sentinelle ne répond'); Save-Photo '04-question'
+[void](Push-Bouton '^(Non|No)$')
+[void](Push-Bouton '^Annuler$'); Start-Sleep -Seconds 1; [void](Push-Bouton '^(Oui|Yes)$')
+Verifier 'annulation propre' ($script:Assistant.WaitForExit(15000) -and -not (Test-Path $programme))
+
+# =============================================================================
+Titre 'Serveur : dossier C:\PHP occupé par autre chose'
+New-Item -ItemType Directory 'C:\PHP' | Out-Null; Set-Content 'C:\PHP\autre.txt' 'fichier étranger'
+Verifier 'refus' ((Lancer $setup '/S /MODE=serveur') -eq 1)
+Montrer-Journal
+Verifier 'fichier étranger intact, Windows non modifié' ((Test-Path 'C:\PHP\autre.txt') -and ($null -ne (Get-Service W3SVC -ErrorAction SilentlyContinue)) -eq $iisAuDepart)
+Remove-Item 'C:\PHP' -Recurse -Force
+
+Titre 'Serveur, à l''écran, sur un PC sans IIS ni PHP'
+Open-Assistant $setup
+[void](Wait-Texte '^Installer Sentinelle XDR$'); [void](Push-Bouton '^Suivant')
+[void](Wait-Texte '^Rôle de ce PC$'); [void](Push-Bouton '^Serveur'); [void](Push-Bouton '^Suivant')
+Verifier 'options' ($null -ne (Wait-Texte '^Options du serveur$')); Save-Photo '05-options'
+[void](Push-Bouton '^Analyser')
+Verifier 'analyse' ($null -ne (Wait-Texte '^Ce qui va changer sur ce PC$')); Save-Photo '06-analyse'
+Verifier 'liste des changements' ($null -ne (Wait-Texte '^Voici ce que l.installation va changer' 120)); Save-Photo '07-plan'
+$chrono = [System.Diagnostics.Stopwatch]::StartNew()
+[void](Push-Bouton '^Installer'); Start-Sleep -Seconds 25; Save-Photo '08-installation'
+$fin = Wait-Texte '^(Le serveur est en service|L.installation du serveur s.est arrêtée)' 900
+Save-Photo '09-fin'
+Verifier ('installation terminée en ' + [int]$chrono.Elapsed.TotalSeconds + ' s') ($null -ne $fin -and $fin.Texte -match 'en service') $fin.Texte
+Montrer-Journal
+[void](Push-Bouton '^Ouvrir Sentinelle' 3); [void](Push-Bouton '^Lire le tutoriel' 3); [void](Push-Bouton '^(Fermer|OK)$')
+Verifier 'fermeture de l''assistant' ($script:Assistant.WaitForExit(30000) -and $script:Assistant.ExitCode -eq 0) $script:Assistant.ExitCode
+Controler-Serveur $true
+
+Titre 'PHP installé'
+Write-Host (Natif 'C:\PHP\php.exe' @('-v'))
+Verifier 'PHP démarre sans avertissement' ((Natif 'C:\PHP\php.exe' @('-v')) -notmatch 'Warning|Deprecated')
+$reglages = Natif 'C:\PHP\php.exe' @('-r', 'echo ini_get(''date.timezone''),''|'',ini_get(''expose_php''),''|'',ini_get(''fastcgi.impersonate''),''|'',ini_get(''session.save_path''),''|'',ini_get(''error_log''),''|'',ini_get(''display_errors'');')
+Verifier 'php.ini réglé' ($reglages -match '^Europe/Paris\|(0)?\|1\|C:\\PHP\\temp\|C:\\PHP\\logs\\php_errors\.log\|(0|Off)?$') $reglages
+$droitsPhp = Natif 'icacls.exe' @('C:\PHP')
+Verifier 'C:\PHP modifiable par les seuls administrateurs' ($droitsPhp -notmatch '(Users|IIS_IUSRS|IUSR):[^\r\n]*\((F|M|W)\)' -and $droitsPhp -match 'IIS_IUSRS') $droitsPhp
+
+Titre 'Utilisation'
+$script:SessionWeb = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$r = Demander ($base + 'api.php?action=setup') @{ Method = 'Post'; ContentType = 'application/json'; Body = '{"password":"essai-automatique-42"}'; WebSession = $script:SessionWeb }
+Verifier 'création du mot de passe' ($r.Code -eq 200) ([string]$r.Code + ' ' + $r.Texte)
+foreach ($action in @('overview', 'devices', 'traffic', 'alerts', 'access', 'exposure', 'wifi', 'box', 'player', 'perf', 'tv', 'news', 'kids')) {
+    $r = Demander ($base + 'api.php?action=' + $action) @{ WebSession = $script:SessionWeb }
+    Verifier ('page ' + $action) ($r.Code -eq 200 -and $r.Texte -match '^\{"ok":true') ([string]$r.Code + ' ' + $r.Texte)
+}
+$adresse = (Get-ItemProperty $cleProduit).Serveur
+Verifier ('depuis le réseau : ' + $adresse) ($adresse -match '^http://\d+\.\d+\.\d+\.\d+/xdr/$' -and (Demander ($adresse + 'api.php?action=session')).Texte -match '"setup_allowed":false') $adresse
+Verifier 'contrôle interne refusé depuis le réseau' ((Demander ($adresse + 'api.php?action=health')).Code -eq 403)
+
+Titre 'Mise à jour en silence, sans aucune option de rôle'
+$iniAvant = (Get-FileHash 'C:\PHP\php.ini').Hash
+Verifier 'mise à jour' ((Lancer $setup '/S') -eq 0)
+Montrer-Journal
+Controler-Serveur $false
+Verifier 'php.ini inchangé' ((Get-FileHash 'C:\PHP\php.ini').Hash -eq $iniAvant -and @(Get-ChildItem 'C:\PHP\php.ini.avant-*').Count -eq 0)
+Verifier 'le serveur ne devient pas un simple poste' ((Lancer $setup '/S /MODE=poste /SERVEUR=http://192.168.1.10/xdr/') -eq 2)
+
+Titre 'AdGuard Home'
+Verifier 'installation' ((Lancer $setup '/S /ADGUARD=1') -eq 0)
+Montrer-Journal
+Start-Sleep -Seconds 5
+$service = Get-Service AdGuardHome -ErrorAction SilentlyContinue
+Verifier 'service AdGuard Home démarré' ($null -ne $service -and $service.Status -eq 'Running')
+Verifier 'page de réglage sur le port 3000' ((Demander 'http://127.0.0.1:3000/').Code -eq 200)
+
+# =============================================================================
+Titre 'Désinstallation du serveur, à l''écran'
+Open-Desinstallateur $desinstaller
+Verifier 'ce qui est retiré et conservé' ($null -ne (Wait-Texte 'Sont conservés')); Save-Photo '10-desinstallation'
+[void](Push-Bouton '^Désinstaller'); [void](Wait-Texte '^Désinstallation terminée' 120); Save-Photo '11-desinstallation-fin'
+[void](Push-Bouton '^Fermer$'); [void]$script:Assistant.WaitForExit(15000)
+Verifier 'console retirée' ((Demander $base).Code -eq 404 -and -not (Test-Path 'C:\inetpub\wwwroot\xdr'))
+Verifier 'tâche planifiée retirée' ($null -eq (Get-ScheduledTask -TaskName 'Sentinelle XDR' -ErrorAction SilentlyContinue))
+Verifier 'pool retiré' ((Natif $appcmd @('list', 'apppool')) -notmatch 'SentinelleXDR')
+Verifier 'programme et raccourcis retirés' (-not (Test-Path $programme) -and -not (Test-Path $cleDesinstallation) -and @(Get-ChildItem $menu, $bureau -Filter 'Sentinelle*').Count -eq 0)
+Verifier 'données, IIS et PHP conservés' ((Test-Path 'C:\SentinelleDonnees\xdr.sqlite') -and (Get-Service W3SVC).Status -eq 'Running' -and (Test-Path 'C:\PHP\php-cgi.exe'))
+
+Titre 'Réinstallation : les données sont retrouvées'
+Verifier 'installation' ((Lancer $setup '/S /MODE=serveur /BUREAU=0') -eq 0)
+Montrer-Journal
+Controler-Serveur $false
+Verifier 'pas de raccourci sur le Bureau' (-not (Test-Path (Join-Path $bureau 'Sentinelle XDR.lnk')))
+[void](Lancer $desinstaller '/S')
+Verifier 'désinstallation en silence' (-not (Test-Path $programme) -and -not (Test-Path 'C:\inetpub\wwwroot\xdr'))
+
+Titre 'Bilan'
+if ($script:Echecs.Count -gt 0) {
+    Write-Host ('  ' + $script:Echecs.Count + ' contrôle(s) en échec :')
+    $script:Echecs | ForEach-Object { Write-Host ('   - ' + $_) }
+    exit 1
+}
+Write-Host '  Tous les contrôles sont réussis.'
