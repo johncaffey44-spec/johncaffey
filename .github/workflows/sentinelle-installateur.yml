@@ -49,6 +49,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # l'essai de mise à jour reprend la version 1.2.2 dans l'historique
       - uses: actions/download-artifact@v4
         with:
           name: sentinelle-xdr

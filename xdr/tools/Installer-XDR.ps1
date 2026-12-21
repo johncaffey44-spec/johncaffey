@@ -68,7 +68,7 @@
     Dossier du journal d'installation. Par défaut : à côté d'INSTALLER.cmd.
 
 .PARAMETER Rapport
-    Dossier où écrire un compte rendu (plan.txt, resume.ini) pour l'assistant d'installation .exe.
+    Dossier où écrire la progression et le compte rendu (progression.txt, plan.txt, resume.ini) pour l'assistant .exe.
 
 .EXAMPLE
     .\Installer-XDR.ps1 -Simulation
@@ -115,16 +115,22 @@ $script:Plan = New-Object 'System.Collections.Generic.List[string]'
 $script:ArretVolontaire = $false
 $script:FinNormale = $false
 $script:AdresseMaison = ''
+$script:Progression = $null
 
+# Toutes les lignes passent par ici : à l'écran et, avec -Rapport, dans progression.txt que l'assistant .exe lit au fur et à mesure.
+function Write-Ligne([string]$Texte = '', [System.ConsoleColor]$ForegroundColor = [System.ConsoleColor]::Gray) {
+    Write-Host $Texte -ForegroundColor $ForegroundColor
+    if ($null -ne $script:Progression) { $script:Progression.WriteLine($Texte) }
+}
 function Write-Etape([string]$Texte) {
     $script:Etape++
-    Write-Host ''
-    Write-Host ('[{0}] {1}' -f $script:Etape, $Texte) -ForegroundColor Cyan
+    Write-Ligne ''
+    Write-Ligne ('[{0}] {1}' -f $script:Etape, $Texte) -ForegroundColor Cyan
 }
-function Write-Ok([string]$Texte) { Write-Host ('    OK  ' + $Texte) -ForegroundColor Green }
-function Write-Info([string]$Texte) { Write-Host ('        ' + $Texte) }
+function Write-Ok([string]$Texte) { Write-Ligne ('    OK  ' + $Texte) -ForegroundColor Green }
+function Write-Info([string]$Texte) { Write-Ligne ('        ' + $Texte) }
 function Write-Attention([string]$Texte) {
-    Write-Host ('    !!  ' + $Texte) -ForegroundColor Yellow
+    Write-Ligne ('    !!  ' + $Texte) -ForegroundColor Yellow
     $script:Avertissements.Add($Texte)
 }
 function Add-Plan([string]$Texte) { $script:Plan.Add($Texte) }
@@ -146,7 +152,6 @@ function Add-PlanAdGuard {
 
 # Compte rendu pour l'assistant .exe : plan.txt (à afficher) et resume.ini, en UTF-16 pour garder les accents.
 function Write-Rapport([string]$Dossier, [int]$Code, [string]$Erreur) {
-    if (-not (Test-Path -LiteralPath $Dossier)) { New-Item -ItemType Directory -Path $Dossier -Force | Out-Null }
     $lignes = New-Object 'System.Collections.Generic.List[string]'
     if ($Erreur -ne '') {
         $lignes.Add('L''INSTALLATION NE PEUT PAS CONTINUER')
@@ -510,8 +515,8 @@ function Remove-Sentinelle([string]$IdApp, $Application, $Pool) {
         if (Get-NetFirewallRule -DisplayName $nomRegleHttp -ErrorAction SilentlyContinue) {
             Write-Info ('Règle de pare-feu « ' + $nomRegleHttp + ' » conservée : vos autres applications web peuvent en dépendre.')
         }
-        Write-Host ''
-        Write-Host ('  Vos données sont toujours dans ' + $dataDir + ' : supprimez-les vous-même, seulement si vous n''en avez plus besoin.') -ForegroundColor White
+        Write-Ligne ''
+        Write-Ligne ('  Vos données sont toujours dans ' + $dataDir + ' : supprimez-les vous-même, seulement si vous n''en avez plus besoin.') -ForegroundColor White
     } elseif (-not $Simulation) {
         Write-Info 'Désinstallation annulée : rien n''a été modifié.'
     }
@@ -523,12 +528,12 @@ function Remove-Sentinelle([string]$IdApp, $Application, $Pool) {
 
 if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
     # en 32 bits, System32 est redirigé vers SysWOW64 : appcmd et le registre ne seraient pas les bons
-    Write-Host 'Ce script doit être lancé avec PowerShell 64 bits : double-cliquez sur INSTALLER.cmd depuis l''Explorateur.' -ForegroundColor Red
+    Write-Ligne 'Ce script doit être lancé avec PowerShell 64 bits : double-cliquez sur INSTALLER.cmd depuis l''Explorateur.' -ForegroundColor Red
     exit 1
 }
 $principalCourant = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principalCourant.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Write-Host 'Droits administrateur nécessaires : Windows va vous les demander.' -ForegroundColor Yellow
+    Write-Ligne 'Droits administrateur nécessaires : Windows va vous les demander.' -ForegroundColor Yellow
     $liste = New-Object 'System.Collections.Generic.List[string]'
     foreach ($element in @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-File')) { $liste.Add($element) }
     $liste.Add('"' + $PSCommandPath + '"')
@@ -544,7 +549,7 @@ if (-not $principalCourant.IsInRole([System.Security.Principal.WindowsBuiltInRol
     try {
         Start-Process -FilePath 'powershell.exe' -ArgumentList $liste.ToArray() -Verb RunAs | Out-Null
     } catch {
-        Write-Host 'Élévation refusée : faites un clic droit sur INSTALLER.cmd puis « Exécuter en tant qu''administrateur ».' -ForegroundColor Red
+        Write-Ligne 'Élévation refusée : faites un clic droit sur INSTALLER.cmd puis « Exécuter en tant qu''administrateur ».' -ForegroundColor Red
         exit 1
     }
     exit 0
@@ -562,6 +567,14 @@ foreach ($candidat in @($DossierJournal, (Split-Path -Parent $PSScriptRoot), (Jo
         $script:Journal = $essaiJournal
         break
     } catch { $script:Journal = $null }
+}
+
+if ($Rapport -ne '') {
+    if (-not (Test-Path -LiteralPath $Rapport)) { New-Item -ItemType Directory -Path $Rapport -Force | Out-Null }
+    # partagé en lecture et en écriture : l'assistant garde ce fichier ouvert pendant l'installation
+    $fluxProgression = New-Object System.IO.FileStream((Join-Path $Rapport 'progression.txt'), [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+    $script:Progression = New-Object System.IO.StreamWriter($fluxProgression, [System.Text.Encoding]::Unicode)
+    $script:Progression.AutoFlush = $true
 }
 
 $codeSortie = 0
@@ -583,10 +596,10 @@ $script:Port = 80
 $script:PhpCgi = 'php-cgi.exe'
 
 try {
-    Write-Host ''
-    Write-Host '  SENTINELLE XDR - installation sur Windows (IIS + PHP)' -ForegroundColor White
-    if ($Simulation) { Write-Host '  Mode simulation : analyse seulement, rien ne sera modifié.' -ForegroundColor DarkGray }
-    if ($null -ne $script:Journal) { Write-Host ('  Journal : ' + $script:Journal) -ForegroundColor DarkGray }
+    Write-Ligne ''
+    Write-Ligne '  SENTINELLE XDR - installation sur Windows (IIS + PHP)' -ForegroundColor White
+    if ($Simulation) { Write-Ligne '  Mode simulation : analyse seulement, rien ne sera modifié.' -ForegroundColor DarkGray }
+    if ($null -ne $script:Journal) { Write-Ligne ('  Journal : ' + $script:Journal) -ForegroundColor DarkGray }
 
     $sourceDir = Get-CheminComplet (Join-Path $PSScriptRoot '..')
     $script:SiteDir = Get-CheminComplet $DossierSite
@@ -603,7 +616,7 @@ try {
         if ($prerequis.Plan.Count -eq 0) {
             Write-Ok ('IIS et PHP sont déjà installés et reliés (' + $prerequis.DossierPhp + ')')
         } else {
-            foreach ($ligne in $prerequis.Plan) { Write-Host ('    [à faire] ' + $ligne) -ForegroundColor Magenta }
+            foreach ($ligne in $prerequis.Plan) { Write-Ligne ('    [à faire] ' + $ligne) -ForegroundColor Magenta }
             if ($Simulation) {
                 foreach ($ligne in $prerequis.Plan) { Add-Plan $ligne }
                 Add-Plan ('copier Sentinelle ' + (Get-VersionXdr $sourceDir) + ' dans ' + $siteDir + ' et en faire une application IIS à part, avec son propre compte Windows (pool « ' + $NomPool + ' »)')
@@ -611,13 +624,13 @@ try {
                 Add-Plan ('programmer l''analyse du réseau chaque minute (tâche planifiée « ' + $nomTache + ' »)')
                 if (-not $SansPareFeu) { Add-Plan 'limiter l''accès au réseau de la maison (pare-feu Windows)' }
                 Add-PlanAdGuard
-                Write-Host ''
-                Write-Host '  Simulation terminée : la suite sera analysée une fois ces prérequis installés. Rien n''a été modifié.' -ForegroundColor White
+                Write-Ligne ''
+                Write-Ligne '  Simulation terminée : la suite sera analysée une fois ces prérequis installés. Rien n''a été modifié.' -ForegroundColor White
                 Stop-Normalement
             }
             if (-not (Confirm-Choix 'Installer ces prérequis (sources officielles de Microsoft et de PHP) ?')) {
-                Write-Host ''
-                Write-Host '  Installation annulée : rien n''a été modifié.' -ForegroundColor White
+                Write-Ligne ''
+                Write-Ligne '  Installation annulée : rien n''a été modifié.' -ForegroundColor White
                 Stop-Normalement
             }
             Install-Prerequis $prerequis $horodatage
@@ -900,13 +913,13 @@ try {
         # 2. Plan et accord
         # =====================================================================
         Write-Etape 'Changements prévus'
-        foreach ($ligne in $script:Plan) { Write-Host ('    [à faire] ' + $ligne) -ForegroundColor Magenta }
+        foreach ($ligne in $script:Plan) { Write-Ligne ('    [à faire] ' + $ligne) -ForegroundColor Magenta }
         if ($Simulation) {
-            Write-Host ''
-            Write-Host '  Simulation terminée : relancez sans -Simulation pour installer. Rien n''a été modifié.' -ForegroundColor White
+            Write-Ligne ''
+            Write-Ligne '  Simulation terminée : relancez sans -Simulation pour installer. Rien n''a été modifié.' -ForegroundColor White
         } elseif (-not (Confirm-Choix 'Appliquer ces changements ?')) {
-            Write-Host ''
-            Write-Host '  Installation annulée : rien n''a été modifié.' -ForegroundColor White
+            Write-Ligne ''
+            Write-Ligne '  Installation annulée : rien n''a été modifié.' -ForegroundColor White
         } else {
             # =================================================================
             # 3. Application
@@ -1174,8 +1187,8 @@ try {
             # 8. Résumé
             # =================================================================
             Write-Etape 'Terminé'
-            Write-Host ''
-            Write-Host ('  Sur ce PC (création du mot de passe, la première fois) : ' + $script:UrlLocale) -ForegroundColor White
+            Write-Ligne ''
+            Write-Ligne ('  Sur ce PC (création du mot de passe, la première fois) : ' + $script:UrlLocale) -ForegroundColor White
             $ipv4 = @()
             try { $ipv4 = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop | Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.)' } | Sort-Object -Property InterfaceIndex | Select-Object -ExpandProperty IPAddress) } catch { $ipv4 = @() }
             $ipMaison = ''
@@ -1183,50 +1196,52 @@ try {
             if ($ipMaison -eq '' -and $ipv4.Count -gt 0) { $ipMaison = [string]$ipv4[0] }
             if ($ipMaison -ne '') { $script:AdresseMaison = $script:Schema + '://' + $ipMaison + $suffixePort + $cheminUrl }
             foreach ($ip in $ipv4) {
-                $libelle = 'Depuis la maison (téléphone, tablette, PC)'
-                if ($ip -match '^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.') { $libelle = 'Par le VPN Tailscale                     ' }
-                Write-Host ('  ' + $libelle + ' : ' + $script:Schema + '://' + $ip + $suffixePort + $cheminUrl) -ForegroundColor White
+                if ($ip -eq $ipMaison) { $libelle = 'Depuis la maison (téléphone, tablette, PC)' }
+                elseif ($ip -match '^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.') { $libelle = 'Par le VPN Tailscale                      ' }
+                else { continue } # carte virtuelle (Hyper-V, WSL...) : injoignable depuis les autres appareils
+                Write-Ligne ('  ' + $libelle + ' : ' + $script:Schema + '://' + $ip + $suffixePort + $cheminUrl) -ForegroundColor White
             }
-            Write-Host ''
-            Write-Host '  Prochaines étapes :'
-            Write-Host ('   1. Sur CE PC, ouvrez ' + $script:UrlLocale + ' et choisissez votre mot de passe.')
-            Write-Host '   2. Paramètres > Freebox : associez Sentinelle (validez avec la flèche droite sur l''écran de la Freebox).'
-            Write-Host '   3. Freebox OS : bail DHCP statique pour ce PC, pare-feu IPv6 activé, aucune redirection de port vers ce PC.'
-            Write-Host ('   4. Notez où sont vos données : ' + $dataDir + ' (à inclure dans vos sauvegardes).')
+            Write-Ligne ''
+            Write-Ligne '  Prochaines étapes :'
+            Write-Ligne ('   1. Sur CE PC, ouvrez ' + $script:UrlLocale + ' et choisissez votre mot de passe.')
+            Write-Ligne '   2. Paramètres > Freebox : associez Sentinelle (validez avec la flèche droite sur l''écran de la Freebox).'
+            Write-Ligne '   3. Freebox OS : bail DHCP statique pour ce PC, pare-feu IPv6 activé, aucune redirection de port vers ce PC.'
+            Write-Ligne ('   4. Notez où sont vos données : ' + $dataDir + ' (à inclure dans vos sauvegardes).')
         }
     }
 } catch {
     if (-not $script:FinNormale) {
         $codeSortie = 1
         $erreurFinale = [string]$_.Exception.Message
-        Write-Host ''
+        Write-Ligne ''
         if ($script:ArretVolontaire) {
-            Write-Host ('  ARRÊT : ' + $erreurFinale) -ForegroundColor Red
+            Write-Ligne ('  ARRÊT : ' + $erreurFinale) -ForegroundColor Red
         } else {
-            Write-Host ('  ERREUR INATTENDUE : ' + $erreurFinale) -ForegroundColor Red
-            Write-Host ('  ' + $_.InvocationInfo.PositionMessage) -ForegroundColor DarkGray
+            Write-Ligne ('  ERREUR INATTENDUE : ' + $erreurFinale) -ForegroundColor Red
+            Write-Ligne ('  ' + $_.InvocationInfo.PositionMessage) -ForegroundColor DarkGray
         }
-        Write-Host ''
-        Write-Host '  Vos données n''ont pas été touchées. Corrigez le problème indiqué puis relancez l''installation : elle reprend là où il faut.' -ForegroundColor Yellow
+        Write-Ligne ''
+        Write-Ligne '  Vos données n''ont pas été touchées. Corrigez le problème indiqué puis relancez l''installation : elle reprend là où il faut.' -ForegroundColor Yellow
     }
 } finally {
     if ($script:PoolArrete) {
         $redemarrage = Invoke-Appcmd ('start apppool /apppool.name:' + $NomPool)
-        if ($redemarrage.Code -eq 0) { Write-Host ('    Pool « ' + $NomPool + ' » redémarré.') }
-        else { Write-Host ('    Redémarrez le pool « ' + $NomPool + ' » dans le Gestionnaire IIS : ' + $redemarrage.Texte) -ForegroundColor Yellow }
+        if ($redemarrage.Code -eq 0) { Write-Ligne ('    Pool « ' + $NomPool + ' » redémarré.') }
+        else { Write-Ligne ('    Redémarrez le pool « ' + $NomPool + ' » dans le Gestionnaire IIS : ' + $redemarrage.Texte) -ForegroundColor Yellow }
     }
     if ($script:Avertissements.Count -gt 0) {
-        Write-Host ''
-        Write-Host ('  ' + $script:Avertissements.Count + ' point(s) à regarder :') -ForegroundColor Yellow
-        foreach ($avertissement in $script:Avertissements) { Write-Host ('   - ' + $avertissement) -ForegroundColor Yellow }
+        Write-Ligne ''
+        Write-Ligne ('  ' + $script:Avertissements.Count + ' point(s) à regarder :') -ForegroundColor Yellow
+        foreach ($avertissement in $script:Avertissements) { Write-Ligne ('   - ' + $avertissement) -ForegroundColor Yellow }
     }
     if ($null -ne $script:Journal) {
-        Write-Host ''
-        Write-Host ('  Journal complet : ' + $script:Journal) -ForegroundColor DarkGray
+        Write-Ligne ''
+        Write-Ligne ('  Journal complet : ' + $script:Journal) -ForegroundColor DarkGray
         try { Stop-Transcript | Out-Null } catch { }
     }
     if ($Rapport -ne '') {
-        try { Write-Rapport $Rapport $codeSortie $erreurFinale } catch { Write-Host ('  Compte rendu non écrit : ' + $_.Exception.Message) -ForegroundColor Yellow }
+        try { Write-Rapport $Rapport $codeSortie $erreurFinale } catch { Write-Ligne ('  Compte rendu non écrit : ' + $_.Exception.Message) -ForegroundColor Yellow }
+        $script:Progression.Close()
     }
 }
 exit $codeSortie

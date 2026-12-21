@@ -65,9 +65,7 @@ public static class Ecran {
 $script:Assistant = $null      # processus en cours
 $script:DossierPhotos = '.'
 
-function Open-Assistant([string]$Programme) {
-    $script:Assistant = Start-Process -FilePath $Programme -PassThru
-}
+function Open-Assistant([string]$Programme) { $script:Assistant = Start-Process -FilePath $Programme -PassThru }
 # Le désinstallateur se recopie dans un dossier temporaire et continue de là : on suit le programme qui montre la fenêtre
 function Open-Desinstallateur([string]$Programme) {
     Start-Process -FilePath $Programme | Out-Null

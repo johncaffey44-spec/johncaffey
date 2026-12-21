@@ -57,7 +57,7 @@ Var VersionPresente
 Var ServeurCherche    ; 1 quand le réseau a déjà été interrogé
 Var ServeurTrouve     ; version du serveur qui répond, vide sinon
 Var PaquetExtrait
-Var Processus         ; analyse en cours (0 si aucune)
+Var Processus         ; programme en cours (0 si aucun)
 Var AdresseOuvrir
 Var TitreFin
 Var TexteFin
@@ -111,6 +111,7 @@ Page custom PageAnalyse
 
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "$TexteFin"
 !define MUI_UNCONFIRMPAGE_TEXT_LOCATION "Programme :"
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.MontrerConfirmation
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 
@@ -127,6 +128,96 @@ VIAddVersionKey /LANG=${LANG_FRENCH} "LegalCopyright" "Projet personnel, usage d
 
 !macro CopierPaquet
   File /r "${PAQUET}/*"
+!macroend
+
+; -----------------------------------------------------------------------------
+; Programmes lancés sans fenêtre (communs à l'installation et à la désinstallation)
+;
+; Le plugin nsExec, prévu pour cela, ne convient pas : sur Windows 11 ARM, PowerShell lancé par lui s'arrête aussitôt
+; (0xC0000017). La sortie du script arrive donc par le fichier progression.txt, ce qui garde aussi tous les accents.
+; -----------------------------------------------------------------------------
+!macro FonctionsProcessus un
+; Lance la commande $R2 ; $Processus : son identifiant, 0 si elle n'a pas démarré
+Function ${un}LancerCommande
+  Push $0
+  Push $1
+  Push $2
+  StrCpy $Processus 0
+  ; STARTUPINFOW (104 octets en 64 bits), PROCESS_INFORMATION, puis lancement avec CREATE_NO_WINDOW
+  System::Call '*(i 104, i 0, p 0, p 0, p 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, p 0, p 0, p 0, p 0) p .r0'
+  System::Call '*(p 0, p 0, i 0, i 0) p .r1'
+  System::Call 'kernel32::CreateProcessW(p 0, w R2, p 0, p 0, i 0, i 0x08000000, p 0, w "$PLUGINSDIR", p r0, p r1) i .r2'
+  ${If} $2 <> 0
+    System::Call '*$1(p .s, p .r2, i, i)'
+    Pop $Processus
+    System::Call 'kernel32::CloseHandle(p r2)'
+  ${EndIf}
+  System::Free $0
+  System::Free $1
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Attend la fin de $Processus, au plus $0 millisecondes ; $0 : son code de sortie, « attente » s'il tourne encore,
+; « inconnu » s'il n'a pas démarré
+Function ${un}AttendreCommande
+  ${If} $Processus = 0
+    StrCpy $0 "inconnu"
+    Return
+  ${EndIf}
+  System::Call 'kernel32::WaitForSingleObject(p $Processus, i r0) i .r0'
+  ${If} $0 = 258 ; WAIT_TIMEOUT
+    StrCpy $0 "attente"
+    Return
+  ${EndIf}
+  System::Call 'kernel32::GetExitCodeProcess(p $Processus, *i .r0)'
+  System::Call 'kernel32::CloseHandle(p $Processus)'
+  StrCpy $Processus 0
+FunctionEnd
+
+; Lance Installer-XDR.ps1 avec les options $R1 et montre sa progression ; $0 : code de sortie
+Function ${un}ExecuterScript
+  System::Call 'kernel32::CreateDirectoryW(w "$PLUGINSDIR\rapport", p 0)' ; CreateDirectory s'afficherait dans le journal
+  ; ouvert ici en partage lecture et écriture (FileOpen interdirait au script d'y écrire)
+  System::Call 'kernel32::CreateFileW(w "$PLUGINSDIR\rapport\progression.txt", i 0x80000000, i 3, p 0, i 2, i 0, p 0) p .R3'
+  StrCpy $R2 '${POWERSHELL} -File "$INSTDIR\paquet\tools\Installer-XDR.ps1" -Oui -Rapport "$PLUGINSDIR\rapport" $R1'
+  Call ${un}LancerCommande
+  ${Do}
+    StrCpy $0 300
+    Call ${un}AttendreCommande
+    ${Do}
+      ClearErrors
+      FileReadUTF16LE $R3 $1
+      ${If} ${Errors}
+        ${ExitDo}
+      ${EndIf}
+      ${Do}
+        StrCpy $2 $1 1 -1
+        ${If} $2 != "$\r"
+        ${AndIf} $2 != "$\n"
+          ${ExitDo}
+        ${EndIf}
+        StrCpy $1 $1 -1
+      ${Loop}
+      ${If} $1 != ""
+        DetailPrint $1
+      ${EndIf}
+    ${Loop}
+  ${LoopWhile} $0 == "attente"
+  FileClose $R3
+FunctionEnd
+!macroend
+!insertmacro FonctionsProcessus ""
+!insertmacro FonctionsProcessus "un."
+
+; Déplace un contrôle des pages fournies par MUI, prévues pour des textes plus courts (unités de boîte de dialogue)
+!macro PlacerControle CONTROLE GAUCHE HAUT LARGEUR HAUTEUR
+  System::Call '*(i ${GAUCHE}, i ${HAUT}, i ${LARGEUR}, i ${HAUTEUR}) p .r0'
+  System::Call 'user32::MapDialogRect(p $HWNDPARENT, p r0)'
+  System::Call '*$0(i .r1, i .r2, i .r3, i .r4)'
+  System::Free $0
+  System::Call 'user32::MoveWindow(p ${CONTROLE}, i r1, i r2, i r3, i r4, i 1)'
 !macroend
 
 !macro SupprimerRaccourcis
@@ -397,11 +488,17 @@ Function TesterServeur
   StrCpy $ServeurTrouve ""
   ${If} $Serveur != ""
     StrCpy $2 "api.php?action=session"
+    Delete "$PLUGINSDIR\reponse.txt"
     ; -k : un certificat fait maison ne doit pas empêcher de reconnaître le serveur (aucune donnée n'est envoyée)
-    nsExec::ExecToStack '"$SYSDIR\curl.exe" -s -k -m 4 "$Serveur$2"'
-    Pop $0
-    Pop $1
+    StrCpy $R2 '"$SYSDIR\curl.exe" -s -k -m 4 -o "$PLUGINSDIR\reponse.txt" "$Serveur$2"'
+    Call LancerCommande
+    StrCpy $0 8000
+    Call AttendreCommande
+    StrCpy $1 ""
     ${If} $0 == "0"
+      FileOpen $2 "$PLUGINSDIR\reponse.txt" r
+      FileRead $2 $1
+      FileClose $2
       ${StrStr} $0 $1 '"needs_setup"'
       ${StrStr} $1 $1 '"version":"'
       ${If} $0 != ""
@@ -624,12 +721,12 @@ FunctionEnd
 Function OptionsScript
   StrCpy $R1 ""
   ${If} $OptPareFeu != 1
-    StrCpy $R1 "$R1 -SansPareFeu"
+    StrCpy $R1 "-SansPareFeu "
   ${EndIf}
   ${If} $OptAdGuard = 1
-    StrCpy $R1 "$R1 -AdGuard"
+    StrCpy $R1 "$R1-AdGuard"
   ${Else}
-    StrCpy $R1 "$R1 -SansAdGuard"
+    StrCpy $R1 "$R1-SansAdGuard"
   ${EndIf}
 FunctionEnd
 
@@ -677,31 +774,17 @@ Function LancerAnalyse
   SetOutPath "$PLUGINSDIR"
   RMDir /r "$PLUGINSDIR\analyse"
   Call OptionsScript
-  StrCpy $R2 '${POWERSHELL} -File "$PLUGINSDIR\paquet\tools\Installer-XDR.ps1" -Simulation -Oui -DossierJournal "$PLUGINSDIR" -Rapport "$PLUGINSDIR\analyse"$R1'
-  ; STARTUPINFOW (104 octets en 64 bits), PROCESS_INFORMATION, puis lancement sans fenêtre (CREATE_NO_WINDOW)
-  System::Call '*(i 104, i 0, p 0, p 0, p 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, p 0, p 0, p 0, p 0) p .r0'
-  System::Call '*(p 0, p 0, i 0, i 0) p .r1'
-  System::Call 'kernel32::CreateProcessW(p 0, w R2, p 0, p 0, i 0, i 0x08000000, p 0, w "$PLUGINSDIR", p r0, p r1) i .r2'
-  ${If} $2 <> 0
-    System::Call '*$1(p .r3, p .r4, i, i)'
-    StrCpy $Processus $3
-    System::Call 'kernel32::CloseHandle(p r4)'
-  ${EndIf}
-  System::Free $0
-  System::Free $1
+  StrCpy $R2 '${POWERSHELL} -File "$PLUGINSDIR\paquet\tools\Installer-XDR.ps1" -Simulation -Oui -DossierJournal "$PLUGINSDIR" -Rapport "$PLUGINSDIR\analyse" $R1'
+  Call LancerCommande
 FunctionEnd
 
 Function SuivreAnalyse
-  StrCpy $1 "inconnu"
-  ${If} $Processus <> 0
-    System::Call 'kernel32::WaitForSingleObject(p $Processus, i 0) i .r0'
-    ${If} $0 = 258 ; WAIT_TIMEOUT : toujours en cours
-      Return
-    ${EndIf}
-    System::Call 'kernel32::GetExitCodeProcess(p $Processus, *i .r1)'
-    System::Call 'kernel32::CloseHandle(p $Processus)'
-    StrCpy $Processus 0
+  StrCpy $0 0
+  Call AttendreCommande
+  ${If} $0 == "attente"
+    Return
   ${EndIf}
+  StrCpy $1 $0
   ${NSD_KillTimer} SuivreAnalyse
 
   ShowWindow $hBarre ${SW_HIDE}
@@ -767,8 +850,10 @@ Function EnregistrerProgramme
   WriteRegStr HKLM "${CLE_DESINSTALLATION}" "QuietUninstallString" '"$INSTDIR\Desinstaller.exe" /S'
   WriteRegDWORD HKLM "${CLE_DESINSTALLATION}" "NoModify" 1
   WriteRegDWORD HKLM "${CLE_DESINSTALLATION}" "NoRepair" 1
-  SetDetailsPrint none ; GetSize affiche sinon son décompte, en anglais
-  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  SetDetailsPrint none
+  ; dossier de départ des raccourcis : le nôtre serait occupé, donc impossible à retirer, tant que la console est ouverte
+  SetOutPath "$WINDIR"
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2 ; affiche sinon son décompte, en anglais
   SetDetailsPrint both
   WriteRegDWORD HKLM "${CLE_DESINSTALLATION}" "EstimatedSize" $0
 FunctionEnd
@@ -829,9 +914,8 @@ Function InstallerServeur
   Call EnregistrerProgramme
 
   Call OptionsScript
-  RMDir /r "$PLUGINSDIR\rapport"
-  nsExec::ExecToLog /OEM '${POWERSHELL} -File "$INSTDIR\paquet\tools\Installer-XDR.ps1" -Oui -DossierJournal "$INSTDIR\journaux" -Rapport "$PLUGINSDIR\rapport"$R1'
-  Pop $0
+  StrCpy $R1 '-DossierJournal "$INSTDIR\journaux" $R1'
+  Call ExecuterScript
   ${If} $0 != "0"
     ReadINIStr $1 "$PLUGINSDIR\rapport\resume.ini" "Resultat" "Erreur"
     ${If} $1 == ""
@@ -875,19 +959,11 @@ FunctionEnd
 ; -----------------------------------------------------------------------------
 ; Dernière page
 ; -----------------------------------------------------------------------------
-!macro PlacerControle CONTROLE HAUT HAUTEUR
-  System::Call '*(i 120, i ${HAUT}, i 195, i ${HAUTEUR}) p .r0' ; unités de boîte de dialogue
-  System::Call 'user32::MapDialogRect(p $HWNDPARENT, p r0)'
-  System::Call '*$0(i .r1, i .r2, i .r3, i .r4)'
-  System::Free $0
-  System::Call 'user32::MoveWindow(p ${CONTROLE}, i r1, i r2, i r3, i r4, i 1)'
-!macroend
-
 Function MontrerFin
-  ${If} $Role == "serveur" ; texte plus long que la place prévue par MUI : les cases descendent
-    !insertmacro PlacerControle $mui.FinishPage.Text 45 88
-    !insertmacro PlacerControle $mui.FinishPage.Run 139 10
-    !insertmacro PlacerControle $mui.FinishPage.ShowReadme 156 10
+  ${If} $Role == "serveur"
+    !insertmacro PlacerControle $mui.FinishPage.Text 120 45 195 88
+    !insertmacro PlacerControle $mui.FinishPage.Run 120 139 195 10
+    !insertmacro PlacerControle $mui.FinishPage.ShowReadme 120 156 195 10
   ${EndIf}
   ${If} $Role != "serveur"
   ${OrIf} $DejaServeur = 1
@@ -919,6 +995,7 @@ FunctionEnd
 Function un.onInit
   SetRegView 64
   SetShellVarContext all
+  InitPluginsDir
   ReadRegStr $Role HKLM "${CLE_PRODUIT}" "Role"
   ${If} $Role == "serveur"
     StrCpy $TexteFin "La console, sa tâche planifiée et ses raccourcis seront retirés : le réseau ne sera plus surveillé et les horaires de coupure ne seront plus appliqués.$\r$\n$\r$\nSont conservés : vos données (C:\SentinelleDonnees), IIS, PHP, AdGuard Home et les règles du pare-feu."
@@ -927,10 +1004,18 @@ Function un.onInit
   ${EndIf}
 FunctionEnd
 
+Function un.MontrerConfirmation
+  ${If} $Role == "serveur"
+    !insertmacro PlacerControle $mui.UnConfirmPage.Text 0 0 300 66
+    !insertmacro PlacerControle $mui.UnConfirmPage.DirectoryText 0 80 60 8
+    !insertmacro PlacerControle $mui.UnConfirmPage.Directory 65 78 234 12
+  ${EndIf}
+FunctionEnd
+
 Section "Uninstall"
   ${If} $Role == "serveur"
-    nsExec::ExecToLog /OEM '${POWERSHELL} -File "$INSTDIR\paquet\tools\Installer-XDR.ps1" -Desinstaller -Oui -DossierJournal "$TEMP"'
-    Pop $0
+    StrCpy $R1 '-Desinstaller -DossierJournal "$TEMP"'
+    Call un.ExecuterScript
     ${If} $0 != "0"
       MessageBox MB_YESNO|MB_ICONEXCLAMATION "La console n'a pas pu être retirée d'IIS (voir les détails dans cette fenêtre).$\r$\n$\r$\nRetirer quand même le programme de la liste des applications ?" /SD IDNO IDYES suite
       SetErrorLevel 1
