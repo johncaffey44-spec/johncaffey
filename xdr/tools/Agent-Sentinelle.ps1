@@ -131,16 +131,6 @@ function Test-Registre([string]$Cle) {
 # Réseau : la console, et seulement depuis la maison
 # =============================================================================
 
-function Test-Joignable([Uri]$Adresse) {
-    $client = New-Object System.Net.Sockets.TcpClient
-    try {
-        $essai = $client.BeginConnect($Adresse.DnsSafeHost, $Adresse.Port, $null, $null)
-        if (-not $essai.AsyncWaitHandle.WaitOne(6000)) { return $false }
-        $client.EndConnect($essai)
-        return $true
-    } catch { return $false } finally { $client.Close() }
-}
-
 # Adresse MAC d'un appareil du même réseau, vide si Windows ne la connaît pas
 function Get-Mac([string]$Ip) {
     if ($Ip -notmatch '^\d{1,3}(\.\d{1,3}){3}$' -or $Ip -eq '0.0.0.0') { return '' }
@@ -154,17 +144,20 @@ function Get-Mac([string]$Ip) {
     return ''
 }
 
-# Chemin vers la console : est-ce ce PC lui-même ? Sinon, adresses MAC de la console et de la box, vues d'ici.
+# Chemin vers la console, $null si elle ne répond pas. Ip : son adresse IPv4, la seule où l'agent enverra l'état ensuite.
+# Local : la console est ce PC lui-même. Reperes : sinon, adresses MAC de la console et de la box, vues d'ici.
 # Ailleurs qu'à la maison, une autre machine peut porter la même adresse 192.168.x.x : ses adresses MAC la trahissent.
 function Get-Chemin([Uri]$Adresse) {
-    $chemin = @{ Local = $false; Reperes = @() }
-    $cible = @([System.Net.Dns]::GetHostAddresses($Adresse.DnsSafeHost) | Where-Object { $_.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork })[0]
-    if ($null -eq $cible) { return $chemin }
-    if ([System.Net.IPAddress]::IsLoopback($cible)) { $chemin.Local = $true; return $chemin }
-    # carte utilisée pour joindre la console (une connexion UDP n'envoie rien, elle consulte seulement la table de routage)
-    $prise = New-Object System.Net.Sockets.Socket([System.Net.Sockets.AddressFamily]::InterNetwork, [System.Net.Sockets.SocketType]::Dgram, [System.Net.Sockets.ProtocolType]::Udp)
-    try { $prise.Connect($cible, $Adresse.Port); $mienne = $prise.LocalEndPoint.Address } finally { $prise.Close() }
-    if ($mienne.Equals($cible)) { $chemin.Local = $true; return $chemin }
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $essai = $client.BeginConnect($Adresse.DnsSafeHost, $Adresse.Port, $null, $null)
+        if (-not $essai.AsyncWaitHandle.WaitOne(6000)) { return $null }
+        $client.EndConnect($essai)
+        $cible = $client.Client.RemoteEndPoint.Address
+        $mienne = $client.Client.LocalEndPoint.Address
+    } catch { return $null } finally { $client.Close() }
+    $chemin = @{ Ip = $cible; Local = $mienne.Equals($cible); Reperes = @() }
+    if ($chemin.Local) { return $chemin }
     $voisins = @([string]$cible)
     foreach ($carte in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
         $ip = $carte.GetIPProperties()
@@ -175,11 +168,15 @@ function Get-Chemin([Uri]$Adresse) {
     return $chemin
 }
 
-# Requête à la console. Rend le code HTTP (0 : pas de réponse, -1 : certificat https refusé) et sa réponse JSON.
-function Invoke-Console([string]$Url, [byte[]]$Corps = $null) {
+# Requête à la console, à l'adresse vérifiée par Get-Chemin. Rend le code HTTP (0 : pas de réponse, -1 : certificat https refusé)
+# et sa réponse JSON.
+function Invoke-Console([Uri]$Url, [System.Net.IPAddress]$Ip, [byte[]]$Corps = $null) {
     [System.Net.ServicePointManager]::Expect100Continue = $false
     try { [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::SystemDefault } catch { }
-    $requete = [System.Net.WebRequest]::Create($Url)
+    $directe = New-Object System.UriBuilder $Url
+    $directe.Host = [string]$Ip
+    $requete = [System.Net.WebRequest]::Create($directe.Uri)
+    $requete.Host = $Url.Authority # nom demandé : en https, le certificat doit porter ce nom
     $requete.UserAgent = 'Sentinelle-Agent/' + $VersionAgent
     $requete.Proxy = $null # la console est sur ce réseau : jamais par un proxy
     $requete.AllowAutoRedirect = $false
@@ -214,11 +211,11 @@ function Invoke-Console([string]$Url, [byte[]]$Corps = $null) {
 }
 
 # Signe un message et l'envoie. Le numéro croissant empêche de renvoyer à la console un ancien message intercepté.
-function Send-Message([string]$Adresse, [string]$Texte, [string]$Module) {
+function Send-Message([string]$Adresse, [System.Net.IPAddress]$Ip, [string]$Texte, [string]$Module) {
     $utf8 = New-Object System.Text.UTF8Encoding($false)
     $signature = Get-Signature ($utf8.GetBytes("sentinelle-agent-v1`n" + $Texte))
     $corps = '{"v":1,"n":"' + $Module + '","data":"' + [Convert]::ToBase64String($utf8.GetBytes($Texte)) + '","sig":"' + [Convert]::ToBase64String($signature) + '"}'
-    return (Invoke-Console ($Adresse + 'api.php?action=agent') ($utf8.GetBytes($corps)))
+    return (Invoke-Console ($Adresse + 'api.php?action=agent') $Ip ($utf8.GetBytes($corps)))
 }
 
 # =============================================================================
@@ -562,33 +559,31 @@ function Send-Etat {
     $memoire.essai = Get-Unix
     $detail = ''
     try {
-        $adresse = [Uri][string]$reglages.serveur
-        if (-not (Test-Joignable $adresse)) { $script:CodeSortie = 12 }
+        if ($null -eq $reglages) { throw 'réglages illisibles, relancez l''installateur' }
+        $chemin = Get-Chemin ([string]$reglages.serveur)
+        if ($null -eq $chemin) { $script:CodeSortie = 12 }
+        elseif (-not $chemin.Local -and @($chemin.Reperes | Where-Object { @($reglages.reperes) -contains $_ }).Count -eq 0) { $script:CodeSortie = 13 }
         else {
-            $chemin = Get-Chemin $adresse
-            if (-not $chemin.Local -and @($chemin.Reperes | Where-Object { @($reglages.reperes) -contains $_ }).Count -eq 0) { $script:CodeSortie = 13 }
+            $etat = Get-Etat $memoire
+            $memoire.seq = [Math]::Max($memoire.seq + 1, [int64](Get-Unix))
+            $etat.seq = $memoire.seq
+            $etat.ts = [int64](Get-Unix)
+            $texte = ConvertTo-JsonLisible $etat
+            Write-Texte $FichierEnvoi $texte
+            Write-Texte $FichierMemoire (ConvertTo-JsonLisible $memoire) # le numéro ne resservira pas, même si l'envoi est coupé
+            $r = Send-Message ([string]$reglages.serveur) $chemin.Ip $texte ([string]$reglages.n)
+            if ($r.Http -eq 200 -and $r.Json.ok -eq $true) { $script:CodeSortie = 0 }
+            elseif ($r.Http -eq 202) { $script:CodeSortie = 10 }
+            elseif ($r.Http -eq 403 -and [string]$r.Json.code -eq 'refused') { $script:CodeSortie = 11 }
+            elseif ($r.Http -eq 0) { $script:CodeSortie = 12 }
+            elseif ($r.Http -eq 401 -or $r.Http -eq 404) { $script:CodeSortie = 14 }
             else {
-                $etat = Get-Etat $memoire
-                $memoire.seq = [Math]::Max($memoire.seq + 1, [int64](Get-Unix))
-                $etat.seq = $memoire.seq
-                $etat.ts = [int64](Get-Unix)
-                $texte = ConvertTo-JsonLisible $etat
-                Write-Texte $FichierEnvoi $texte
-                Write-Texte $FichierMemoire (ConvertTo-JsonLisible $memoire) # le numéro ne resservira pas, même si l'envoi est coupé
-                $r = Send-Message ([string]$reglages.serveur) $texte ([string]$reglages.n)
-                if ($r.Http -eq 200 -and $r.Json.ok -eq $true) { $script:CodeSortie = 0 }
-                elseif ($r.Http -eq 202) { $script:CodeSortie = 10 }
-                elseif ($r.Http -eq 403 -and [string]$r.Json.code -eq 'refused') { $script:CodeSortie = 11 }
-                elseif ($r.Http -eq 0) { $script:CodeSortie = 12 }
-                elseif ($r.Http -eq 401 -or $r.Http -eq 404) { $script:CodeSortie = 14 }
-                else {
-                    $script:CodeSortie = 15
-                    if ($r.Http -eq -1) { $detail = 'Ce PC ne fait pas confiance au certificat https de la console : installez-le ici (guide, chapitre HTTPS), ou relancez l''installateur avec l''adresse en http://.' }
-                    elseif ([string]$r.Json.error -ne '') { $detail = 'La console répond : ' + [string]$r.Json.error }
-                    else { $detail = 'Réponse inattendue de la console (code HTTP ' + $r.Http + ').' }
-                }
-                if (@(0, 10) -contains $script:CodeSortie) { $memoire.recu = $memoire.essai }
+                $script:CodeSortie = 15
+                if ($r.Http -eq -1) { $detail = 'Ce PC ne fait pas confiance au certificat https de la console : installez-le ici (guide, chapitre HTTPS), ou relancez l''installateur avec l''adresse en http://.' }
+                elseif ([string]$r.Json.error -ne '') { $detail = 'La console répond : ' + [string]$r.Json.error }
+                else { $detail = 'Réponse inattendue de la console (code HTTP ' + $r.Http + ').' }
             }
+            if (@(0, 10) -contains $script:CodeSortie) { $memoire.recu = $memoire.essai }
         }
     } catch {
         $script:CodeSortie = 1
@@ -653,8 +648,9 @@ function Install-Agent {
     }
     $adresse = $console.AbsoluteUri
 
-    if (-not (Test-Joignable $console)) { throw ('La console ne répond pas à l''adresse ' + $adresse + '. Allumez le PC serveur, puis relancez.') }
-    $session = Invoke-Console ($adresse + 'api.php?action=session')
+    $chemin = Get-Chemin $console
+    if ($null -eq $chemin) { throw ('La console ne répond pas à l''adresse ' + $adresse + '. Allumez le PC serveur, puis relancez.') }
+    $session = Invoke-Console ($adresse + 'api.php?action=session') $chemin.Ip
     if ($session.Http -eq -1) { throw 'Ce PC ne fait pas confiance au certificat https de la console. Installez-le sur ce PC (guide, chapitre HTTPS), ou utilisez l''adresse en http://.' }
     $versionConsole = [string]$session.Json.data.version
     if ($versionConsole -notmatch '^\d+\.\d+\.\d+$') { throw ('Sentinelle ne répond pas à l''adresse ' + $adresse + ' (code HTTP ' + $session.Http + ').') }
@@ -662,8 +658,6 @@ function Install-Agent {
         throw ('La console est en version ' + $versionConsole + ' : l''état des PC demande la version 1.4.0. Lancez d''abord Sentinelle-XDR-Setup.exe sur le PC serveur.')
     }
     Write-Suivi ('Console ' + $versionConsole + ' trouvée : ' + $adresse)
-
-    $chemin = Get-Chemin $console
     if (-not $chemin.Local -and $chemin.Reperes.Count -eq 0) {
         throw 'Ce PC ne voit pas directement la console sur le réseau de la maison (VPN actif, ou réseau invité ?). Coupez le VPN ou changez de réseau, puis relancez.'
     }
@@ -725,15 +719,12 @@ function Uninstall-Agent {
     if ($null -ne $reglages) {
         # au revoir signé : la console sait que l'agent a été retiré, et ne le croit pas seulement silencieux
         try {
-            $adresse = [Uri][string]$reglages.serveur
             $prevenue = $false
-            if (Test-Joignable $adresse) {
-                $chemin = Get-Chemin $adresse
-                if ($chemin.Local -or @($chemin.Reperes | Where-Object { @($reglages.reperes) -contains $_ }).Count -gt 0) {
-                    $numero = [Math]::Max((Read-Memoire).seq + 1, [int64](Get-Unix))
-                    $texte = ConvertTo-JsonLisible ([ordered]@{ type = 'bye'; seq = $numero; ts = [int64](Get-Unix); agent = $VersionAgent })
-                    $prevenue = (Send-Message ([string]$reglages.serveur) $texte ([string]$reglages.n)).Http -eq 200
-                }
+            $chemin = Get-Chemin ([string]$reglages.serveur)
+            if ($null -ne $chemin -and ($chemin.Local -or @($chemin.Reperes | Where-Object { @($reglages.reperes) -contains $_ }).Count -gt 0)) {
+                $numero = [Math]::Max((Read-Memoire).seq + 1, [int64](Get-Unix))
+                $texte = ConvertTo-JsonLisible ([ordered]@{ type = 'bye'; seq = $numero; ts = [int64](Get-Unix); agent = $VersionAgent })
+                $prevenue = (Send-Message ([string]$reglages.serveur) $chemin.Ip $texte ([string]$reglages.n)).Http -eq 200
             }
             if ($prevenue) { Write-Suivi 'Console prévenue' } else { Write-Suivi 'Console injoignable : dans « Mes PC », retirez ce PC de la liste.' }
         } catch { Write-Suivi ('Console non prévenue : ' + $_.Exception.Message) }

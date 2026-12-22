@@ -115,7 +115,7 @@ final class Pcs
     private static function store(string $id, array $d): array
     {
         $now = time();
-        $ip = client_ip();
+        $ip = self::from();
         $seq = is_int($d['seq'] ?? null) ? $d['seq'] : 0;
         $ts = is_int($d['ts'] ?? null) ? $d['ts'] : 0;
         $bye = ($d['type'] ?? '') === 'bye';
@@ -185,6 +185,14 @@ final class Pcs
         return is_array($a) ? $a : [];
     }
 
+    /** Adresse d'où vient le rapport ; 127.0.0.1 pour le serveur lui-même, même s'il s'appelle par son nom ou son adresse du réseau. */
+    private static function from(): string
+    {
+        $ip = client_ip();
+        $server = normalize_ip((string)($_SERVER['SERVER_ADDR'] ?? $_SERVER['LOCAL_ADDR'] ?? ''));
+        return $ip !== '' && $ip === $server ? '127.0.0.1' : $ip;
+    }
+
     /** Le rapport vient-il du serveur lui-même ? */
     private static function same(string $ip): bool
     {
@@ -192,15 +200,17 @@ final class Pcs
     }
 
     /**
-     * Appareil de la Freebox correspondant à ce PC. L'adresse d'où vient le rapport fait foi ; les cartes réseau
-     * annoncées doivent la confirmer. Un PC piraté ne peut donc pas se faire passer pour un autre appareil,
-     * que le bouton « Isoler » couperait à sa place.
+     * Appareil de la Freebox correspondant à ce PC. Seule l'adresse d'où vient le rapport fait foi, et les cartes réseau
+     * annoncées doivent la confirmer. Un PC piraté ne peut donc pas se faire passer pour un autre appareil, que le bouton
+     * « Isoler » couperait à sa place. Adresse encore inconnue de la box : pas de lien, relink() réessaie chaque minute.
      */
     private static function link(string $ip, array $r): string
     {
         $macs = array_column($r['net'], 'mac');
-        $here = $ip === '' || self::same($ip) ? [] : array_column(Db::all('SELECT mac FROM devices WHERE last_ip = ? ORDER BY online DESC, last_seen DESC', [$ip]), 'mac');
-        if ($here) return $macs ? (string)(array_values(array_intersect($here, $macs))[0] ?? '') : (string)$here[0];
+        if (!self::same($ip)) {
+            $here = $ip === '' ? [] : array_column(Db::all('SELECT mac FROM devices WHERE last_ip = ? ORDER BY online DESC, last_seen DESC', [$ip]), 'mac');
+            return (string)(($macs ? array_values(array_intersect($here, $macs)) : $here)[0] ?? '');
+        }
         if (!$macs) return '';
         $in = implode(',', array_fill(0, count($macs), '?'));
         return (string)Db::val("SELECT mac FROM devices WHERE mac IN ($in) ORDER BY online DESC, last_seen DESC LIMIT 1", $macs);

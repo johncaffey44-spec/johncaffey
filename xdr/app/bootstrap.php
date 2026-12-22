@@ -271,9 +271,12 @@ function ip_in(string $ip, string $cidr): bool
     return (ord($ipb[$bytes]) & $mask) === (ord($netb[$bytes]) & $mask);
 }
 
+/** ::ffff:192.168.1.20 → 192.168.1.20 ; fe80::1%14 → fe80::1 (IIS ajoute le numéro de la carte réseau aux adresses IPv6 locales). */
 function normalize_ip(string $ip): string
 {
     $ip = trim($ip);
+    $bare = strstr($ip, '%', true);
+    if ($bare !== false && filter_var($bare, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) $ip = $bare;
     if (stripos($ip, '::ffff:') === 0 && filter_var(substr($ip, 7), FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) return substr($ip, 7);
     return $ip;
 }
