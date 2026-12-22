@@ -1,7 +1,7 @@
 <?php
 /*
  * Sentinelle XDR — collecte périodique (tâche planifiée Windows chaque minute, ou à l'ouverture
- * du tableau de bord) : inventaire des appareils, historique de trafic, horaires, détection,
+ * du tableau de bord) : état des PC, inventaire des appareils, historique de trafic, horaires, détection,
  * notifications et ménage.
  */
 declare(strict_types=1);
@@ -26,6 +26,12 @@ final class Collector
             $t = time();
             Db::setKv('collect_last', (string)$t);
             if ($origin === 'cron') Db::setKv('cron_last', (string)$t);
+            if (!Network::isDemo()) self::dropDemo();
+            try {
+                Pcs::tick(); // avant la Freebox : une panne de la box ne doit pas masquer un antivirus arrêté
+            } catch (Throwable $e) {
+                error_log('Sentinelle — état des PC : ' . $e->getMessage());
+            }
             try {
                 $devices = $net->devices(true);
                 $link = $net->link();
@@ -40,6 +46,7 @@ final class Collector
             Perf::trackLink((string)$link['state']);
             $report = ['devices' => count($devices), 'new' => [], 'alerts' => 0, 'schedules' => []];
             self::inventory($devices, $t, $report);
+            Pcs::relink();
             $devices = $net->devices(true); // drapeaux « connu / nouveau » à jour après l'inventaire
 
             $bucket = $t - $t % 60;
@@ -63,6 +70,20 @@ final class Collector
             flock($lock, LOCK_UN);
             fclose($lock);
         }
+    }
+
+    /**
+     * Appareils fictifs laissés par la démonstration, avec leur historique : retirés dès qu'une vraie Freebox est reliée.
+     * Sinon les vrais appareils passeraient pour des nouveaux venus, à côté d'enfants qui n'existent pas.
+     */
+    private static function dropDemo(): void
+    {
+        $macs = array_column(DemoBox::DEVICES, 'mac');
+        $in = implode(',', array_fill(0, count($macs), '?'));
+        if (!(int)Db::val("SELECT COUNT(*) FROM devices WHERE mac IN ($in)", $macs)) return;
+        Db::tx(static function () use ($in, $macs): void {
+            foreach (['devices', 'alerts', 'events', 'dev_traffic', 'usage'] as $table) Db::q("DELETE FROM $table WHERE mac IN ($in)", $macs);
+        });
     }
 
     private static function inventory(array $devices, int $t, array &$report): void

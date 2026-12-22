@@ -206,6 +206,7 @@ final class Network
         $rates = $live ? $this->liveRates() : [];
         $inv = [];
         foreach (Db::all('SELECT * FROM devices') as $r) $inv[$r['mac']] = $r;
+        $pcs = Pcs::byMac();
         $dns = $live ? Dns::activityByIp() : [];
         $nc = $this->netControl();
         $sched = Schedules::byProfile();
@@ -215,7 +216,7 @@ final class Network
             $mac = mac_norm($h['l2ident']['id'] ?? '');
             if ($mac === '' || isset($seen[$mac])) continue;
             $seen[$mac] = true;
-            $out[] = $this->normalize($h, $inv[$mac] ?? null, $rates[$mac] ?? null, $dns, $nc, $sched);
+            $out[] = $this->normalize($h, $inv[$mac] ?? null, $rates[$mac] ?? null, $dns, $nc, $sched) + ['pc' => $pcs[$mac] ?? null];
         }
         usort($out, fn($a, $b) => [$b['online'], $b['rate']['down'] + $b['rate']['up'], $a['name']]
             <=> [$a['online'], $a['rate']['down'] + $a['rate']['up'], $b['name']]);

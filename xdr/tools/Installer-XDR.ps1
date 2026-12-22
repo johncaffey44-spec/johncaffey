@@ -838,6 +838,7 @@ try {
         $extensions = @(
             @{ Nom = 'pdo_sqlite'; Role = 'base de données' },
             @{ Nom = 'curl'; Role = 'dialogue avec la Freebox, actualités, tests de débit' },
+            @{ Nom = 'openssl'; Role = 'signature des PC suivis' },
             @{ Nom = 'mbstring'; Role = 'textes accentués' }
         )
         foreach ($ext in $extensions) {

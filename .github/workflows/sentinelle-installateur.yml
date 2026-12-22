@@ -1,5 +1,5 @@
 # Construit l'installateur Windows de Sentinelle XDR (.exe) et le ZIP, puis les essaie sur de vrais Windows neufs :
-# installation, mise à jour, AdGuard Home, désinstallation (voir xdr/installeur/essais/).
+# installation, mise à jour, AdGuard Home, agent des PC, désinstallation (voir xdr/installeur/essais/).
 # Les fichiers construits et les photos des pages sont dans « Artifacts », en bas de la page de chaque exécution.
 name: Sentinelle XDR – installateur Windows
 
@@ -35,17 +35,16 @@ jobs:
           if-no-files-found: error
 
   essayer:
-    name: Essayer sur ${{ matrix.nom }}
+    name: ${{ matrix.essai }} sur ${{ matrix.systeme.nom }}
     needs: construire
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - nom: Windows 11
-            systeme: windows-11-arm
-          - nom: Windows Server
-            systeme: windows-latest
-    runs-on: ${{ matrix.systeme }}
+        essai: [Installateur, Agent]
+        systeme:
+          - { nom: Windows 11, image: windows-11-arm }
+          - { nom: Windows Server, image: windows-latest }
+    runs-on: ${{ matrix.systeme.image }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -55,11 +54,11 @@ jobs:
         with:
           name: sentinelle-xdr
           path: sortie
-      - name: Installer, mettre à jour, désinstaller
+      - name: Essayer
         shell: powershell
-        run: .\xdr\installeur\essais\Essayer-Installateur.ps1 -Dossier sortie -Resultats resultats
+        run: .\xdr\installeur\essais\Essayer-${{ matrix.essai }}.ps1 -Dossier sortie -Resultats resultats
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: essai-${{ matrix.systeme }}
+          name: essai-${{ matrix.essai }}-${{ matrix.systeme.image }}
           path: resultats/

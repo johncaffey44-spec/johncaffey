@@ -49,6 +49,7 @@ public static class Ecran {
         EnumChildWindows(fenetre, delegate(IntPtr h, IntPtr x) { l.Add(Lire(h)); return true; }, IntPtr.Zero);
         return l;
     }
+    public static bool Cochee(IntPtr h) { IntPtr r; SendMessageTimeoutW(h, 0xF0, IntPtr.Zero, (string)null, 2, 2000, out r); return r == (IntPtr)1; } // BM_GETCHECK
     public static void Cliquer(IntPtr h) { PostMessageW(h, 0xF5, IntPtr.Zero, IntPtr.Zero); } // BM_CLICK
     public static void Ecrire(IntPtr h, string texte) { IntPtr r; SendMessageTimeoutW(h, 0x0C, IntPtr.Zero, texte, 2, 2000, out r); } // WM_SETTEXT
     public static void Photographier(IntPtr h, string fichier) {
@@ -96,6 +97,14 @@ function Push-Bouton([string]$Motif, [int]$Secondes = 20) {
         Start-Sleep -Milliseconds 300
     } until ((Get-Date) -gt $limite -or $script:Assistant.HasExited)
     return $false
+}
+# Coche ou décoche une case ; rend l'état où elle se trouvait
+function Set-Case([string]$Motif, [bool]$Cochee) {
+    $case = Get-Controles | Where-Object { $_.Classe -eq 'Button' -and ($_.Texte -replace '&', '') -match $Motif } | Select-Object -First 1
+    if ($null -eq $case) { return $null }
+    $avant = [Ecran]::Cochee($case.H)
+    if ($avant -ne $Cochee) { [Ecran]::Cliquer($case.H); Start-Sleep -Milliseconds 300 }
+    return $avant
 }
 function Set-Champ([string]$Texte) {
     $champ = Get-Controles | Where-Object { $_.Classe -eq 'Edit' } | Select-Object -First 1

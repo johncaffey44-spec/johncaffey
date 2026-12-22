@@ -7,7 +7,7 @@
  *
  * Sécurité :
  *  - accessible uniquement depuis le réseau local (config/config.php › allowed_networks) ;
- *  - session obligatoire sauf « session », « setup » et « login » ;
+ *  - session obligatoire sauf « session », « setup », « login » et « agent » (rapports signés des PC, sans session) ;
  *  - toute action (POST) exige le jeton anti-CSRF envoyé dans l'en-tête X-CSRF-Token ;
  *  - la mise en service (création du mot de passe) se fait depuis le serveur lui-même ;
  *  - chaque action est inscrite au journal d'audit.
@@ -57,7 +57,7 @@ try {
             'version' => XDR_VERSION, 'php' => PHP_VERSION, 'sapi' => PHP_SAPI,
             'pool' => (string)(getenv('APP_POOL_ID') ?: ($_SERVER['APP_POOL_ID'] ?? '')),
             'data_dir' => str_replace('/', '\\', $dir), 'writable' => $writable,
-            'missing' => array_values(array_filter(['curl', 'pdo_sqlite', 'mbstring', 'simplexml', 'session'], fn($e) => !extension_loaded($e))),
+            'missing' => array_values(array_filter(['curl', 'openssl', 'pdo_sqlite', 'mbstring', 'simplexml', 'session'], fn($e) => !extension_loaded($e))),
             'open_basedir' => (string)ini_get('open_basedir'),
         ]]);
     }
@@ -70,6 +70,14 @@ try {
         $key = (string)($_GET['key'] ?? '');
         if (!is_local_request() || !hash_equals((string)Db::kv('cron_key'), $key)) json_out(403, ['ok' => false, 'error' => 'Refusé.']);
         json_out(200, ['ok' => true, 'data' => Collector::run(Network::make(), 'cron')]);
+    }
+
+    /* ---------- rapport signé de l'agent installé sur un PC (tools\Agent-Sentinelle.ps1) ---------- */
+    if ($action === 'agent') {
+        need_post();
+        // ce type impose au navigateur de demander d'abord la permission : une page web piégée ne peut rien envoyer ici
+        if (!str_starts_with(strtolower((string)($_SERVER['CONTENT_TYPE'] ?? '')), 'application/json')) json_out(415, ['ok' => false, 'error' => 'Type de contenu refusé.']);
+        Pcs::receive((string)file_get_contents('php://input', false, null, 0, Pcs::MAX_BODY + 1));
     }
 
     Auth::start();
@@ -177,6 +185,7 @@ try {
                     'wifi' => $count(fn($d) => $d['online'] && ($d['conn']['kind'] ?? '') === 'wifi'),
                     'ethernet' => $count(fn($d) => $d['online'] && ($d['conn']['kind'] ?? '') === 'ethernet'),
                 ],
+                'pcs' => Pcs::summary(),
                 'score' => Detect::score(),
                 'alerts' => Detect::list('open', 6),
                 'dns' => Dns::enabled(),
@@ -189,6 +198,7 @@ try {
             return ['devices' => $n->devices(true), 'profiles' => array_values($n->netControl()['profiles']), 'types' => Network::TYPES, 'dns' => Dns::enabled()];
         })(),
         'device' => Network::make()->deviceDetail($needMac()) + ['types' => Network::TYPES, 'dns_enabled' => Dns::enabled()],
+        'pcs' => Pcs::page(),
         'traffic' => (function () {
             $n = Network::make();
             $range = in_array(arg('range'), ['hour', 'day', 'week'], true) ? (string)arg('range') : 'hour';
@@ -286,12 +296,17 @@ try {
             ];
         })(),
         'freebox_pair_status' => (function () {
+            $demo = Network::isDemo();
             $st = (new Freebox(new CurlTransport(), false))->pairStatus();
             if ($st['status'] === 'granted') {
+                Network::resetMode();
+                // fin de la démonstration : ses appareils, ses alertes et surtout ses horaires ne doivent pas s'appliquer à la vraie box
+                if ($demo && !Network::isDemo()) {
+                    foreach (['devices', 'alerts', 'events', 'traffic', 'dev_traffic', 'schedules', 'usage'] as $table) Db::q("DELETE FROM $table");
+                }
                 // nouvelle box : analyse complète dès le prochain rafraîchissement
                 Db::setKv('collect_last', '0');
                 Db::setKv('detect_last', '0');
-                Network::resetMode();
             }
             return $st;
         })(),
@@ -311,6 +326,18 @@ try {
         'device_wake' => (need_post() ?? Network::make()->wake($needMac())),
         'device_rename' => (need_post() ?? Network::make()->rename($needMac(), (string)arg('name'), (string)arg('type'))),
         'device_approve' => (need_post() ?? Network::make()->approve($needMac(), (bool)arg('approved', true), (string)arg('note'))),
+        'pc_accept', 'pc_refuse', 'pc_remove', 'pc_rename' => (function () use (&$target, $action) {
+            need_post();
+            $id = (string)arg('id');
+            $r = match ($action) {
+                'pc_accept' => Pcs::accept($id),
+                'pc_refuse' => Pcs::refuse($id),
+                'pc_remove' => Pcs::remove($id),
+                'pc_rename' => Pcs::rename($id, (string)arg('name')),
+            };
+            $target = $r['name'] . ' (code ' . Pcs::code($id) . ')';
+            return $r;
+        })(),
         'profile_mode' => (function () use (&$target) {
             need_post();
             $target = 'profil ' . (int)arg('id');
@@ -365,6 +392,7 @@ try {
         'wifi_filter' => (need_post() ?? Network::make()->wifiFilter((string)arg('op'), $in)),
         'detect_run' => (function () {
             need_post();
+            Pcs::tick();
             $n = Network::make();
             $new = Detect::run($n);
             Notify::alerts($new);
@@ -421,7 +449,8 @@ try {
             need_post();
             if (!Network::isDemo()) throw new RuntimeException('Disponible uniquement en mode démonstration.', 409);
             DemoBox::reset();
-            foreach (['DELETE FROM devices', 'DELETE FROM alerts', 'DELETE FROM events', 'DELETE FROM traffic', 'DELETE FROM dev_traffic', 'DELETE FROM schedules'] as $sql) Db::q($sql);
+            foreach (['devices', 'alerts', 'events', 'traffic', 'dev_traffic', 'schedules'] as $table) Db::q("DELETE FROM $table");
+            Pcs::demoReset();
             Db::setKv('collect_last', '0');
             Db::setKv('detect_last', '0');
             cache_drop('demo-hosts', 'demo-live', 'dns-recent');
@@ -479,7 +508,7 @@ try {
     $code = $e->getCode();
     $http = is_int($code) && $code >= 400 && $code < 600 ? $code : 500;
     if ($http === 500) error_log('Sentinelle : ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
-    if ($method === 'POST' && !in_array($action, ['login', 'setup', ''], true)) Db::audit($action, '', false, $e->getMessage());
+    if ($method === 'POST' && !in_array($action, ['login', 'setup', 'agent', ''], true)) Db::audit($action, '', false, $e->getMessage());
     json_out($http, ['ok' => false, 'error' => ($e instanceof RuntimeException || $e instanceof PDOException) ? $e->getMessage()
         : 'Erreur interne du serveur (détails dans data/php-errors.log).']);
 }

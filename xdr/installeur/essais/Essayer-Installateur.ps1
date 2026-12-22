@@ -8,81 +8,20 @@ param(
     [Parameter(Mandatory = $true)][string]$Dossier,   # contient le .exe et le .zip construits
     [string]$Resultats = 'resultats'                  # photos des pages et journaux
 )
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Essai réservé à GitHub Actions : il modifie Windows en profondeur.' }
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-
-$setup = (Get-ChildItem (Join-Path $Dossier 'Sentinelle-XDR-Setup-*.exe'))[0].FullName
-$zip = (Get-ChildItem (Join-Path $Dossier 'Sentinelle-XDR-*.zip'))[0].FullName
-$version = $setup -replace '^.*-(\d+\.\d+\.\d+)\.exe$', '$1'
-$programme = Join-Path $env:ProgramFiles 'Sentinelle XDR'
-$desinstaller = Join-Path $programme 'Desinstaller.exe'
-$menu = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'
-$bureau = Join-Path $env:PUBLIC 'Desktop'
-$cleProduit = 'HKLM:\Software\Sentinelle XDR'
-$cleDesinstallation = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SentinelleXDR'
-$appcmd = Join-Path $env:windir 'System32\inetsrv\appcmd.exe'
-$base = 'http://localhost/xdr/'
-$dossierDonnees = 'C:\SentinelleDonnees'
-New-Item -ItemType Directory -Path $Resultats -Force | Out-Null
-$Resultats = (Resolve-Path $Resultats).Path
+. (Join-Path $PSScriptRoot 'Outils-Essais.ps1')
 . (Join-Path $PSScriptRoot 'Assistant-Ecran.ps1')
 $script:DossierPhotos = $Resultats
-$script:Echecs = New-Object 'System.Collections.Generic.List[string]'
-
-function Titre([string]$Texte) { Write-Host ''; Write-Host ('=== ' + $Texte + ' ===') }
-function Verifier([string]$Quoi, $Vrai, $Constat = '') {
-    if ($Vrai) { Write-Host ('  OK      ' + $Quoi); return }
-    Write-Host ('::error::' + $Quoi + ' [' + ([string]$Constat -replace '\s+', ' ') + ']')
-    $script:Echecs.Add($Quoi)
-}
-function Lancer([string]$Programme, [string]$Arguments) {
-    $chrono = [System.Diagnostics.Stopwatch]::StartNew()
-    $p = Start-Process -FilePath $Programme -ArgumentList $Arguments -Wait -PassThru
-    Write-Host ('  > ' + (Split-Path -Leaf $Programme) + ' ' + $Arguments + ' : code ' + $p.ExitCode + ', ' + [int]$chrono.Elapsed.TotalSeconds + ' s')
-    return $p.ExitCode
-}
-function Natif([string]$Programme, [string[]]$Arguments) {
-    $ErrorActionPreference = 'Continue'
-    return ((& $Programme @Arguments 2>&1 | ForEach-Object { [string]$_ }) -join "`n")
-}
-function Demander([string]$Url, [hashtable]$Options = @{}) {
-    try {
-        $r = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 90 @Options
-        return [pscustomobject]@{ Code = [int]$r.StatusCode; Texte = [string]$r.Content }
-    } catch {
-        $code = 0
-        if ($null -ne $_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
-        return [pscustomobject]@{ Code = $code; Texte = [string]$_.Exception.Message }
-    }
-}
-function Donnees([string]$Action) {
-    $r = Demander ($base + 'api.php?action=' + $Action)
-    try { return ($r.Texte | ConvertFrom-Json).data } catch { return $null }
-}
-# Montre le dernier journal d'installation ; son texte reste dans $script:Journal
-function Montrer-Journal {
-    $script:Journal = ''
-    $j = Get-ChildItem (Join-Path $programme 'journaux') -Filter '*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
-    if ($null -eq $j) { Write-Host '  (aucun journal)'; return }
-    Copy-Item $j.FullName $Resultats -Force
-    $script:Journal = [System.IO.File]::ReadAllText($j.FullName)
-    Write-Host ('::group::' + $j.Name); Write-Host $script:Journal; Write-Host '::endgroup::'
-}
-function Raccourci([string]$Fichier) {
-    if (-not (Test-Path -LiteralPath $Fichier)) { return $null }
-    return (New-Object -ComObject WScript.Shell).CreateShortcut($Fichier)
-}
 
 # Installe ou met à jour le serveur à l'écran, comme le ferait une personne, depuis la page du rôle.
 # Rend $true si la dernière page annonce le succès.
-function Installer-Ecran([string]$Photo) {
+function Installer-Ecran([string]$Photo, [bool]$Agent) {
     [void](Push-Bouton '^Suivant')
     Verifier 'options' ($null -ne (Wait-Texte '^Options du serveur$')); Save-Photo ($Photo + '-1-options')
+    Verifier 'agent proposé, case cochée d''avance' (Set-Case '^Envoyer l.état de ce PC' $Agent)
     [void](Push-Bouton '^Analyser')
     Verifier 'analyse' ($null -ne (Wait-Texte '^Ce qui va changer sur ce PC$')); Save-Photo ($Photo + '-2-analyse')
     Verifier 'liste des changements' ($null -ne (Wait-Texte '^Voici ce que l.installation va changer' 120)); Start-Sleep -Seconds 1; Save-Photo ($Photo + '-3-plan')
+    Verifier 'liste des changements : l''agent y figure seulement s''il est demandé' (($null -ne (Wait-Texte '- ajouter l.agent : tous les quarts d.heure' 2)) -eq $Agent)
     $chrono = [System.Diagnostics.Stopwatch]::StartNew()
     [void](Push-Bouton '^Installer')
     Verifier 'progression du script affichée' ($null -ne (Wait-Texte '^\s*(\[\d|OK )' 120))
@@ -92,6 +31,7 @@ function Installer-Ecran([string]$Photo) {
     $reussi = $null -ne $fin -and $fin.Texte -match 'en service'
     Verifier ('installation terminée en ' + [int]$chrono.Elapsed.TotalSeconds + ' s') $reussi $fin.Texte
     Montrer-Journal
+    if ($Agent -and $reussi) { Verifier 'code de ce PC affiché en grand' ($null -ne (Wait-Texte ('^' + (Lire-Reglages).code + '$') 5)) }
     [void](Push-Bouton '^Ouvrir Sentinelle' 3); [void](Push-Bouton '^Lire le tutoriel' 3); [void](Push-Bouton '^(Fermer|OK)$')
     Verifier 'fermeture de l''assistant' ($script:Assistant.WaitForExit(30000) -and $script:Assistant.ExitCode -eq 0) $script:Assistant.ExitCode
     return $reussi
@@ -103,14 +43,6 @@ function Retirer-EnSilence {
     while ((Test-Path $programme) -and (Get-Date) -lt $limite) { Start-Sleep -Milliseconds 500 }
     Verifier 'désinstallation en silence' (-not (Test-Path $programme) -and -not (Test-Path 'C:\inetpub\wwwroot\xdr') -and -not (Test-Path $cleProduit))
 }
-function Conclure {
-    Titre 'Bilan'
-    if ($script:Echecs.Count -eq 0) { Write-Host '  Tous les contrôles sont réussis.'; exit 0 }
-    Write-Host ('  ' + $script:Echecs.Count + ' contrôle(s) en échec :')
-    $script:Echecs | ForEach-Object { Write-Host ('   - ' + $_) }
-    exit 1
-}
-
 # Tout ce qui doit être vrai d'un serveur installé.
 function Controler-Serveur([bool]$MotDePasseACreer) {
     $sante = Demander ($base + 'api.php?action=health')
@@ -199,14 +131,7 @@ Verifier 'désinstallation sans trace' (-not (Test-Path $programme) -and -not (T
 Titre 'Poste de consultation, à l''écran'
 $ip = [string](@(Get-NetIPConfiguration | Where-Object { $null -ne $_.IPv4DefaultGateway })[0].IPv4Address[0].IPAddress)
 $fauxServeur = 'http://' + $ip + ':8099/xdr/'
-$ecoute = Start-Job {
-    $h = New-Object System.Net.HttpListener
-    $h.Prefixes.Add('http://+:8099/'); $h.Start()
-    $reponse = [System.Text.Encoding]::UTF8.GetBytes('{"ok":true,"data":{"needs_setup":false,"setup_allowed":false,"authenticated":false,"version":"1.2.2"}}')
-    while ($true) { $c = $h.GetContext(); $c.Response.ContentType = 'application/json'; $c.Response.OutputStream.Write($reponse, 0, $reponse.Length); $c.Response.Close() }
-}
-$limite = (Get-Date).AddSeconds(60)
-while ((Demander $fauxServeur).Code -ne 200 -and (Get-Date) -lt $limite) { Start-Sleep -Seconds 1 }
+Ouvrir-FauxServeur 8099 # il annonce d'abord la version 1.2.2, qui ne connaît pas l'agent
 
 Open-Assistant $setup
 Verifier 'accueil' ($null -ne (Wait-Texte '^Installer Sentinelle XDR$')); Save-Photo '01-accueil'
@@ -220,25 +145,37 @@ Verifier 'serveur absent : dit clairement' ($null -ne (Wait-Texte '^Aucune répo
 [void](Push-Bouton '^(Non|No)$')
 Set-Champ ($fauxServeur + '#/devices'); [void](Push-Bouton '^Tester')
 Verifier 'serveur présent : trouvé, avec sa version' ($null -ne (Wait-Texte '^Trouvé : Sentinelle XDR 1\.2\.2')); Save-Photo '05-adresse-trouvee'
+Verifier 'agent proposé, case cochée d''avance' (Set-Case '^Envoyer l.état de ce PC' $true)
 [void](Push-Bouton '^Installer')
-Verifier 'poste installé' ($null -ne (Wait-Texte '^Ce PC est prêt$')); Save-Photo '06-poste-fin'
+Verifier 'serveur trop ancien pour l''agent : question' ($null -ne (Wait-Texte '^Le serveur est en version 1\.2\.2')); Save-Photo '05-serveur-ancien'
+[void](Push-Bouton '^(Non|No)$')
+Regler-FauxServeur '1.4.0' 202 '{"ok":true,"data":{"state":"pending"}}'
+[void](Push-Bouton '^Installer')
+Verifier 'poste installé' ($null -ne (Wait-Texte '^Ce PC est prêt$' 240)); Save-Photo '06-poste-fin'
+Verifier 'code de ce PC affiché en grand' ($null -ne (Wait-Texte ('^' + (Lire-Reglages).code + '$') 5))
 [void](Push-Bouton '^Ouvrir Sentinelle' 3); [void](Push-Bouton '^Fermer$')
 Verifier 'fermeture de l''assistant' ($script:Assistant.WaitForExit(15000) -and $script:Assistant.ExitCode -eq 0) $script:Assistant.ExitCode
 $l = Raccourci (Join-Path $bureau 'Sentinelle XDR.lnk')
 Verifier 'raccourci vers ce serveur' ($null -ne $l -and $l.Arguments -eq ('--app="' + $fauxServeur + '"')) $l.Arguments
+Controler-Agent 10
+Montrer-Agent
 
 Open-Assistant $setup
 [void](Wait-Texte '^Installer Sentinelle XDR$'); [void](Push-Bouton '^Suivant')
-Verifier 'un serveur existe déjà : signalé' ($null -ne (Wait-Texte '^Un serveur Sentinelle \(version 1\.2\.2\) répond déjà')); Save-Photo '07-serveur-existant'
+Verifier 'un serveur existe déjà : signalé' ($null -ne (Wait-Texte '^Un serveur Sentinelle \(version 1\.4\.0\) répond déjà')); Save-Photo '07-serveur-existant'
 [void](Push-Bouton '^Serveur'); [void](Push-Bouton '^Suivant')
 Verifier 'second serveur : question' ($null -ne (Wait-Texte '^Un serveur Sentinelle répond déjà')); Save-Photo '08-second-serveur'
 [void](Push-Bouton '^(Non|No)$'); [void](Push-Bouton '^Annuler$'); Start-Sleep -Seconds 1; [void](Push-Bouton '^(Oui|Yes)$')
 Verifier 'annulation propre' ($script:Assistant.WaitForExit(15000))
-Stop-Job $ecoute; Remove-Job $ecoute -Force
 
 Open-Desinstallateur $desinstaller
-Verifier 'désinstallation du poste' ($null -ne (Wait-Texte '^Le raccourci vers la console sera retiré')); Save-Photo '09-poste-desinstallation'
-[void](Push-Bouton '^Désinstaller'); [void](Wait-Texte '^Désinstallation terminée' 60); [void](Push-Bouton '^Fermer$'); [void]$script:Assistant.WaitForExit(15000)
+Verifier 'désinstallation du poste, agent compris' ($null -ne (Wait-Texte '^Le raccourci vers la console sera retiré[\s\S]*L.agent sera retiré aussi')); Save-Photo '09-poste-desinstallation'
+Regler-FauxServeur '1.4.0' 200 '{"ok":true,"data":{"state":"ok"}}'
+[void](Push-Bouton '^Désinstaller'); [void](Wait-Texte '^Désinstallation terminée' 120); [void](Push-Bouton '^Fermer$'); [void]$script:Assistant.WaitForExit(15000)
+$m = Lire-Message
+Verifier 'le serveur est prévenu du départ de l''agent, message signé' ($m.Signe -and $m.Rapport.type -eq 'bye') $m.Rapport.type
+Fermer-FauxServeur
+Controler-SansAgent 'après la désinstallation du poste'
 Verifier 'aucune trace' (-not (Test-Path $programme) -and -not (Test-Path $cleProduit) -and @(Get-ChildItem $menu, $bureau -Filter 'Sentinelle*').Count -eq 0)
 
 # =============================================================================
@@ -254,8 +191,10 @@ Titre 'Serveur, à l''écran, sur un PC sans IIS ni PHP'
 Open-Assistant $setup
 [void](Wait-Texte '^Installer Sentinelle XDR$'); [void](Push-Bouton '^Suivant')
 [void](Wait-Texte '^Rôle de ce PC$'); [void](Push-Bouton '^Serveur')
-if (-not (Installer-Ecran '10-serveur')) { Conclure } # rien de ce qui suit n'aurait de sens
+if (-not (Installer-Ecran '10-serveur' $true)) { Conclure } # rien de ce qui suit n'aurait de sens
 Controler-Serveur $true
+Controler-Agent 10
+$codeAgent = (Lire-Reglages).code
 
 Titre 'PHP installé'
 Write-Host (Natif 'C:\PHP\php.exe' @('-v'))
@@ -286,6 +225,8 @@ Verifier 'mise à jour' ((Lancer $setup '/S') -eq 0)
 Montrer-Journal
 Controler-Serveur $false
 Verifier 'php.ini inchangé' ((Get-FileHash 'C:\PHP\php.ini').Hash -eq $iniAvant -and @(Get-ChildItem 'C:\PHP\php.ini.avant-*').Count -eq 0)
+Controler-Agent 10
+Verifier 'agent mis à jour sans changer de clé : la console le reconnaît' ((Lire-Reglages).code -eq $codeAgent)
 Verifier 'le serveur ne devient pas un simple poste' ((Lancer $setup '/S /MODE=poste /SERVEUR=http://192.168.1.10/xdr/') -eq 2)
 
 Titre 'AdGuard Home'
@@ -306,6 +247,7 @@ Verifier 'console retirée' ((Demander $base).Code -eq 404 -and -not (Test-Path 
 Verifier 'tâche planifiée retirée' ($null -eq (Get-ScheduledTask -TaskName 'Sentinelle XDR' -ErrorAction SilentlyContinue))
 Verifier 'pool retiré' ((Natif $appcmd @('list', 'apppool')) -notmatch 'SentinelleXDR')
 Verifier 'programme et raccourcis retirés' (-not (Test-Path $programme) -and -not (Test-Path $cleDesinstallation) -and @(Get-ChildItem $menu, $bureau -Filter 'Sentinelle*').Count -eq 0)
+Controler-SansAgent 'après la désinstallation du serveur'
 Verifier 'données, IIS et PHP conservés' ((Test-Path 'C:\SentinelleDonnees\xdr.sqlite') -and (Get-Service W3SVC).Status -eq 'Running' -and (Test-Path 'C:\PHP\php-cgi.exe'))
 
 Titre 'Réinstallation : les données sont retrouvées'
@@ -313,6 +255,7 @@ Verifier 'installation' ((Lancer $setup '/S /MODE=serveur /BUREAU=0') -eq 0)
 Montrer-Journal
 Controler-Serveur $false
 Verifier 'pas de raccourci sur le Bureau' (-not (Test-Path (Join-Path $bureau 'Sentinelle XDR.lnk')))
+Controler-SansAgent 'après une installation en silence qui ne le demande pas'
 Retirer-EnSilence
 
 # =============================================================================
@@ -390,8 +333,9 @@ Titre 'Mise à jour de cette ancienne version, à l''écran'
 Open-Assistant $setup
 [void](Wait-Texte '^Installer Sentinelle XDR$'); [void](Push-Bouton '^Suivant')
 Verifier 'reconnue comme serveur' ($null -ne (Wait-Texte '^Ce PC est déjà le serveur Sentinelle')); Save-Photo '13-mise-a-jour-role'
-[void](Installer-Ecran '14-mise-a-jour')
+[void](Installer-Ecran '14-mise-a-jour' $false)
 Controler-Serveur $false
+Controler-SansAgent 'quand la case est décochée'
 $r = Demander ($base + 'api.php?action=login') $motDePasse
 Verifier 'le mot de passe choisi dans la 1.2.2 est accepté' ($r.Code -eq 200) ([string]$r.Code + ' ' + $r.Texte)
 Controler-Autres 'après la mise à jour'
@@ -421,6 +365,7 @@ foreach ($c in $proteger) { Write-Host ('  PS> ' + $c); Invoke-Expression $c | O
 Controler-PhpFerme 'après les commandes du guide'
 Verifier 'nouvelle mise à jour' ((Lancer $setup '/S') -eq 0)
 Montrer-Journal
+Controler-SansAgent 'après une mise à jour en silence : la case décochée reste retenue'
 Verifier 'plus rien à signaler sur PHP' ($script:Journal -notmatch 'est modifiable par' -and $script:Journal -match 'ne peuvent pas modifier PHP')
 foreach ($c in $revenir) { Write-Host ('  PS> ' + $c); Invoke-Expression $c | Out-Host }
 Verifier-Depuis 'ecrire' 'C:\PHP\essai.txt' 'possible'

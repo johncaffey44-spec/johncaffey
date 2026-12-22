@@ -9,7 +9,7 @@
   function add(el, kids) {
     for (const k of kids.flat(Infinity)) {
       if (k === null || k === undefined || k === false || k === '') continue;
-      el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+      el.append(k instanceof Node ? k : document.createTextNode(String(k).replace(/« /g, '«\u00a0').replace(/ (?=[»:;?!])/g, '\u00a0')));
     }
     return el;
   }
@@ -424,6 +424,7 @@
   const NAV = [
     ['dashboard', 'Tableau de bord', 'dashboard', 'Vue d\'ensemble en direct de votre réseau'],
     ['devices', 'Appareils', 'devices', 'Tout ce qui est connecté à votre Freebox'],
+    ['pcs', 'Mes PC', 'laptop', 'Antivirus, pare-feu et mises à jour de vos PC Windows'],
     ['kids', 'Enfants', 'kid', 'Ce que font les enfants sur le réseau de la maison'],
     ['traffic', 'Trafic', 'traffic', 'Débits en direct et historique'],
     ['perf', 'Performances', 'gauge', 'Débit maximum, sans brider aucun appareil'],
@@ -504,6 +505,7 @@
     for (const [id, label, ic] of NAV) {
       const b = h('button', { type: 'button', 'data-view': id, onclick: () => { location.hash = '#/' + id; ui.side.classList.remove('open'); } }, icon(ic), h('span', null, label));
       if (id === 'threats') { ui.threatCount = h('span', { class: 'count', hidden: true }); b.append(ui.threatCount); }
+      if (id === 'pcs') { ui.pcCount = h('span', { class: 'count', hidden: true, title: 'PC en attente de votre accord' }); b.append(ui.pcCount); }
       ui.nav.append(b);
     }
     ui.modeInfo = h('div');
@@ -551,6 +553,11 @@
     if (!ui.threatCount) return;
     ui.threatCount.hidden = !n;
     ui.threatCount.textContent = n > 99 ? '99+' : String(n);
+  }
+  function setPcCount(n) {
+    if (!ui.pcCount) return;
+    ui.pcCount.hidden = !n;
+    ui.pcCount.textContent = String(n);
   }
 
   function route() {
@@ -660,6 +667,16 @@
     if (act.act === 'release') return releaseFlow(dev, after);
   }
 
+  /* ---------- état d'un PC (carte, fiche et page « Mes PC ») ---------- */
+  const PC_STATE = {
+    ok: ['Protégé', 'ok', 'check'], low: ['Protégé', 'ok', 'check'], warn: ['À vérifier', 'warn', 'info'], serious: ['À corriger', 'serious', 'alert'],
+    crit: ['En danger', 'crit', 'alert'], unknown: ['État incomplet', '', 'info'], gone: ['Agent retiré', 'serious', 'alert'],
+  };
+  const pcChip = st => { const [l, c, i] = PC_STATE[st] || PC_STATE.unknown; return h('span', { class: 'chip ' + c }, icon(i), l); };
+  const pcAreas = areas => h('ul', { class: 'pc-areas' }, areas.map(a => h('li', { class: a.state },
+    icon({ ok: 'check', low: 'info', unknown: 'minus' }[a.state] || 'alert'), h('b', null, a.label), h('span', null, a.text))));
+  const pcAvatar = (p, lg = false) => avatar({ type: p.type, type_label: p.server ? 'Serveur' : p.type === 'laptop' ? 'PC portable' : 'PC', online: p.status !== 'gone' && p.last > Date.now() / 1000 - 2400 }, lg);
+
   /* ---------- carte d'appareil ---------- */
   function connText(d) {
     const c = d.conn || {};
@@ -674,6 +691,7 @@
       !f.isolated && f.blocked ? h('span', { class: 'chip crit' }, icon('lock'), 'Coupé') : null,
       f.new ? h('span', { class: 'chip warn' }, icon('alert'), 'Nouveau') : null,
       f.guest ? h('span', { class: 'chip low' }, icon('wifi'), 'Invité') : null,
+      d.pc ? h('span', { class: 'chip ' + (PC_STATE[d.pc.state] || PC_STATE.unknown)[1], title: d.pc.title || 'PC suivi par l\'agent' }, icon('laptop'), 'PC : ' + (PC_STATE[d.pc.state] || PC_STATE.unknown)[0].toLowerCase()) : null,
       d.schedules && d.schedules.length ? h('span', { class: 'chip low' }, icon('clock'), 'Horaires') : null,
     ];
   }
@@ -746,7 +764,7 @@
       try { d = await api.get('device', { mac }); } catch (e) { put(body, errorBox(e), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => m.close() }, 'Fermer'))); return; }
       const reload = () => { load(); refreshParent && refreshParent(); };
       const c = d.conn || {};
-      const tabs = [['conn', 'Connexion'], ['dns', 'Activité'], ['hist', 'Historique'], ['alerts', `Alertes${d.alerts.length ? ' (' + d.alerts.length + ')' : ''}`]];
+      const tabs = [['conn', 'Connexion'], ...(d.pc ? [['pc', 'État du PC']] : []), ['dns', 'Activité'], ['hist', 'Historique'], ['alerts', `Alertes${d.alerts.length ? ' (' + d.alerts.length + ')' : ''}`]];
       const tabBar = h('div', { class: 'tabs', role: 'tablist' });
       const panel = h('div', { role: 'tabpanel' });
       const show = id => {
@@ -768,6 +786,9 @@
           h('dt', null, 'Noms annoncés'), h('dd', null, d.names.map(n => `${n.name} (${n.source})`).join(', ') || '—'),
           h('dt', null, 'Vu pour la 1re fois'), h('dd', null, d.first_seen ? fmt.datetime(d.first_seen) : '—'),
           h('dt', null, 'Dernière activité'), h('dd', null, d.online ? 'maintenant' : fmt.ago(d.last_activity))));
+        if (id === 'pc') put(panel, h('div', { class: 'stack' },
+          h('div', { class: 'chips' }, pcChip(d.pc.state), h('span', { class: 'chip' }, icon('clock'), 'État reçu ', fmt.ago(d.pc.last))), pcAreas(d.pc.areas),
+          h('div', { class: 'btns' }, h('button', { class: 'btn sm primary', type: 'button', onclick: () => { m.close(); location.hash = '#/pcs/' + d.pc.id.slice(0, 16); } }, icon('laptop'), 'Ouvrir la fiche du PC'))));
         if (id === 'dns') {
           if (!d.dns_enabled) put(panel, noteBox(h('b', null, 'Activité de navigation indisponible. '), 'La Freebox ne fournit pas l\'historique des sites. Installez AdGuard Home (gratuit, sous Windows) puis renseignez-le dans Paramètres › DNS : vous verrez les noms de domaine demandés par chaque appareil.'));
           else if (d.dns_error) put(panel, errorBox({ message: d.dns_error }));
@@ -863,7 +884,7 @@
     const cDown = new AreaChart({ title: 'Réception', sub: 'Mb/s · 10 dernières minutes', color: 'var(--series-down)', keyCls: 'down', group, height: 132 });
     const cUp = new AreaChart({ title: 'Envoi', sub: 'Mb/s', color: 'var(--series-up)', keyCls: 'up', group, height: 112 });
     state.charts = [cDown, cUp];
-    const slots = { score: h('div'), tiles: h('div', { class: 'grid g-tiles' }), alerts: h('div', { class: 'alerts' }), devices: h('div', { class: 'devs' }), filters: h('div'), box: h('div') };
+    const slots = { score: h('div'), pcs: h('div'), tiles: h('div', { class: 'grid g-tiles' }), alerts: h('div', { class: 'alerts' }), devices: h('div', { class: 'devs' }), filters: h('div'), box: h('div') };
     let first = true;
     if (state.live.length < 3) {
       try {
@@ -885,13 +906,14 @@
       state.ov = ov;
       setLive('on');
       setThreatCount(ov.alerts.length ? Object.values(ov.score.counts).reduce((a, b) => a + b, 0) : 0);
+      setPcCount(ov.pcs.pending);
       state.live.push({ t: ov.ts, down: ov.link.down, up: ov.link.up });
       const cut = ov.ts - 600;
       state.live = state.live.filter(p => p.t >= cut);
       if (first) {
         first = false;
         put(root,
-          h('div', { class: 'grid g-hero' }, slots.score, slots.tiles),
+          h('div', { class: 'grid g-hero' }, h('div', { class: 'stack' }, slots.score, slots.pcs), slots.tiles),
           h('div', { class: 'grid g-2-1', style: { marginTop: '18px' } },
             h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', null, icon('traffic'), 'Trafic Internet en direct'), h('div', { class: 'grow' }),
               h('a', { class: 'btn sm ghost', href: '#/traffic' }, 'Historique', icon('chevron', 'sm'))), h('div', { class: 'stack' }, cDown.el, cUp.el)),
@@ -912,6 +934,7 @@
           h('div', { class: 'note' }, `${ov.counts.wifi} en Wi-Fi · ${ov.counts.ethernet} en Ethernet`, ov.counts.new ? ` · ${ov.counts.new} nouveau(x)` : '')),
         h('div', { class: 'tile' }, h('div', { class: 'lab' }, icon('router', 'sm'), ov.box.model || 'Freebox'), h('div', { class: 'val', style: { fontSize: '20px' } }, ov.link.state === 'up' ? 'Connectée' : 'Hors ligne'),
           h('div', { class: 'note' }, `${(ov.link.media || '').toUpperCase()} · version ${ov.box.firmware || '?'} · allumée depuis ${fmt.dur(ov.box.uptime)}${ov.box.temp ? ` · ${nf0.format(ov.box.temp)} °C` : ''}`)));
+      put(slots.pcs, pcTile(ov.pcs));
       put(slots.alerts, ov.alerts.length ? ov.alerts.map(a => h('button', { class: 'alert-mini', type: 'button', onclick: () => { location.hash = '#/threats'; } },
         sevIcon(a.severity), h('div', null, h('b', null, a.title), h('span', null, `${(SEV[a.severity] || SEV.info)[0]} · ${fmt.ago(a.last)}`)))) : emptyBox('Aucune alerte ouverte. Tout va bien !', 'shieldok'));
       put(slots.box, ov.cron < Date.now() / 1000 - 900 ? h('div', { style: { marginTop: '12px' } }, noteBox(h('b', null, 'Surveillance continue inactive. '), 'L\'analyse ne tourne que lorsque cette page est ouverte. Installez la tâche planifiée (Paramètres › Surveillance).')) : null);
@@ -946,6 +969,133 @@
     put(root, filt, summary, list);
     await refresh();
     poll(refresh, 10);
+  };
+
+  /* ---------- Mes PC ---------- */
+  function pcTile(r) {
+    const text = r.pending ? `${r.pending} PC ${r.pending > 1 ? 'attendent' : 'attend'} votre accord` + (r.problems ? ` · à vérifier : ${r.names.join(', ')}` : '')
+      : r.problems ? `À vérifier : ${r.names.join(', ')}` : r.unknown ? `État incomplet : ${r.unknown} PC` : r.total ? 'Antivirus, pare-feu et mises à jour en ordre'
+        : 'Suivez l\'antivirus, le pare-feu et les mises à jour de vos PC Windows';
+    return h('button', { class: 'tile wide', type: 'button', onclick: () => { location.hash = '#/pcs'; } },
+      h('div', { class: 'lab' }, icon('laptop', 'sm'), 'Mes PC'),
+      h('div', { class: 'val' }, r.total ? String(r.ok) : r.pending ? '0' : 'À ajouter', r.total ? h('small', null, `/ ${r.total} en ordre`) : null),
+      h('div', { class: 'note' }, text), icon('chevron', 'go'));
+  }
+  const pcSteps = () => h('div', { class: 'steps' }, [
+    ['Lancez l\'installateur sur ce PC', 'C\'est le même fichier que pour le serveur : Sentinelle-XDR-Setup.exe. Laissez cochée la case « Envoyer l\'état de ce PC à la console ».'],
+    ['Comparez le code', 'Le PC apparaît ici avec un code de huit caractères : ce doit être celui affiché à la fin de l\'installation.'],
+    ['Acceptez', 'Son état arrive ensuite tous les quarts d\'heure, et sans attendre si l\'antivirus ou le pare-feu est coupé.'],
+  ].map(([t, p]) => h('div', { class: 'step' }, h('div', null, h('b', null, t), h('p', null, p)))));
+  const pcPrivacy = () => noteBox(h('b', null, 'Ce que l\'agent envoie : '), 'le nom et les cartes réseau du PC, sa version de Windows, ses correctifs, l\'état de l\'antivirus et du pare-feu, quelques réglages de sécurité, l\'espace libre, et le nom des menaces trouvées par Microsoft Defender. ',
+    h('b', null, 'Ce qu\'il ne fait pas : '), 'il ne lit ni les fichiers, ni les messages, ni la navigation, et n\'obéit à aucun ordre venu de cette console.');
+  async function pcAccept(p, after) {
+    const ok = await confirmBox({ title: `Accepter « ${p.name} » ?`, ok: 'Oui, c\'est le même code',
+      lead: 'Regardez l\'écran de ce PC : le code ci-dessous y est-il affiché ? Il apparaît à la fin de l\'installation, puis dans son menu Démarrer › « État envoyé à Sentinelle ».',
+      body: h('div', { class: 'pc-code' }, h('b', null, p.code)) });
+    if (!ok) return;
+    try { await api.post('pc_accept', { id: p.id }); toast('PC accepté', 'ok', p.name); after(); } catch (e) { fail(e); }
+  }
+  async function pcRefuse(p, after) {
+    try { await api.post('pc_refuse', { id: p.id }); toast('PC refusé', 'ok', 'Ses prochains envois seront rejetés.'); after(); } catch (e) { fail(e); }
+  }
+  async function pcRemove(p, after) {
+    const ok = await confirmBox({ title: `Retirer « ${p.name} » ?`, ok: 'Retirer de la liste', danger: true, lead: p.status === 'gone' ? 'L\'agent n\'est plus installé sur ce PC : son dernier état connu sera effacé.'
+      : 'Son état et ses alertes seront effacés d\'ici. Si l\'agent est encore installé, ce PC redemandera votre accord. Pour l\'enlever vraiment, sur ce PC : Paramètres › Applications › Applications installées › Sentinelle XDR › Désinstaller.' });
+    if (!ok) return;
+    try { await api.post('pc_remove', { id: p.id }); toast('PC retiré', 'ok', p.name); after(); } catch (e) { fail(e); }
+  }
+  function pcRename(p, after) {
+    const name = h('input', { class: 'input', value: p.name, maxlength: 40, placeholder: p.host });
+    const form = h('form', null, h('h2', null, 'Renommer le PC'), h('p', { class: 'lead' }, 'Ce nom ne change que dans Sentinelle, pas dans Windows. Laissez vide pour reprendre « ' + p.host + ' ».'),
+      h('label', { class: 'field' }, 'Nom', name),
+      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: () => m.close() }, 'Annuler'), h('button', { class: 'btn primary', type: 'submit' }, 'Enregistrer')));
+    const m = modal(form, { label: 'Renommer le PC' });
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      try { const r = await api.post('pc_rename', { id: p.id, name: name.value }); m.close(); toast('PC renommé', 'ok', r.name); after(); } catch (err) { fail(err); }
+    });
+  }
+  const pcProblem = x => h('div', { class: 'alert ' + (x.ready ? x.sev : 'info') }, h('div', null,
+    h('div', { class: 'alert-top' }, sevChip(x.ready ? x.sev : 'info'), h('b', null, x.title), h('span', { class: 'faint', style: { fontSize: '12px' } }, 'constaté ' + fmt.ago(x.since))),
+    h('p', null, x.detail), h('div', { class: 'fix' }, icon('shieldok', 'sm'), h('span', null, x.fix)),
+    x.ready ? null : h('p', { class: 'faint' }, 'Windows règle souvent cela tout seul : une alerte suivra si cela dure.')));
+  async function openPc(id, refreshParent) {
+    const body = h('div', null, h('div', { class: 'skeleton' }));
+    const m = modal(body, { drawer: true, label: 'Fiche du PC' });
+    const bye = () => h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => m.close() }, 'Fermer'));
+    const load = async () => {
+      let r;
+      try { r = await api.get('pcs'); } catch (e) { put(body, errorBox(e), bye()); return; }
+      const p = r.pcs.find(x => x.id.startsWith(id));
+      if (!p) { put(body, emptyBox('Ce PC n\'est plus suivi.', 'laptop'), bye()); return; }
+      const reload = () => { load(); refreshParent && refreshParent(); };
+      put(body,
+        h('div', { class: 'drawer-head' }, pcAvatar(p, true),
+          h('div', { class: 'grow' }, h('h2', null, p.name), h('div', { class: 'muted' }, p.os || 'Windows')),
+          h('button', { class: 'btn icon ghost', type: 'button', 'aria-label': 'Fermer', onclick: () => m.close() }, icon('x'))),
+        h('div', { class: 'chips' }, pcChip(p.state), p.server ? h('span', { class: 'chip low' }, icon('server'), 'Serveur Sentinelle') : null, h('span', { class: 'chip' }, icon('clock'), 'État reçu ', fmt.ago(p.last))),
+        h('div', { class: 'btns', style: { marginTop: '14px' } },
+          p.device && !p.server ? h('button', { class: 'btn danger sm', type: 'button', onclick: () => isolateFlow({ mac: p.mac, name: p.name }, reload) }, icon('isolate'), 'Isoler') : null,
+          p.device ? h('button', { class: 'btn sm', type: 'button', onclick: () => { m.close(); openDevice(p.mac, refreshParent); } }, icon('devices'), 'Sa connexion') : null,
+          h('button', { class: 'btn sm', type: 'button', onclick: () => pcRename(p, reload) }, icon('edit'), 'Renommer'),
+          h('button', { class: 'btn sm ghost', type: 'button', onclick: () => pcRemove(p, () => { m.close(); refreshParent && refreshParent(); }) }, icon('trash'), 'Retirer de la liste')),
+        p.status === 'gone' ? h('div', { style: { marginTop: '14px' } }, noteBox(h('b', null, 'L\'agent a été désinstallé de ce PC. '), 'Voici son dernier état connu. Relancez l\'installateur sur ce PC pour le suivre à nouveau.')) : null,
+        h('div', { class: 'section-title' }, 'État du PC'), p.areas.length ? pcAreas(p.areas) : emptyBox('Son état arrivera au prochain envoi, dans un quart d\'heure au plus.', 'clock'),
+        p.problems.length ? [h('div', { class: 'section-title' }, 'À faire sur ce PC'), h('div', { class: 'alerts' }, p.problems.map(pcProblem))] : null,
+        p.advice.length ? [h('div', { class: 'section-title' }, 'Conseils'), h('ul', { class: 'good-list' }, p.advice.map(a => h('li', null, icon('info'), h('span', null, a))))] : null,
+        p.threats.length ? [h('div', { class: 'section-title' }, 'Menaces trouvées par Microsoft Defender'), h('div', { class: 'table-wrap' }, h('table', null,
+          h('thead', null, h('tr', null, h('th', null, 'Quand'), h('th', null, 'Nom'), h('th', null, 'Résultat'))),
+          h('tbody', null, p.threats.map(t => h('tr', null, h('td', { class: 'faint nowrap' }, fmt.datetime(t.ts)), h('td', { style: { overflowWrap: 'anywhere' } }, t.name),
+            h('td', null, h('span', { class: 'chip ' + (t.active ? 'crit' : t.result.startsWith('autorisée') ? 'serious' : 'ok') }, t.result)))))))] : null,
+        h('div', { class: 'section-title' }, 'Fiche technique'),
+        h('dl', { class: 'kv' }, [...p.facts, ['Nom dans Windows', p.host], ['Adresse', p.server ? 'ce serveur' : p.ip], ['Suivi depuis', fmt.datetime(p.accepted || p.first)], ['Code', p.code]]
+          .map(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
+        h('div', { style: { marginTop: '18px' } }, pcPrivacy()));
+    };
+    load();
+  }
+  function pcCard(p, refresh) {
+    const card = h('article', { class: 'dev' + (p.state === 'crit' ? ' alarm' : '') + (p.status === 'gone' ? ' off' : ''), tabindex: 0, role: 'button', 'aria-label': `Détails de ${p.name}` },
+      h('div', { class: 'dev-head' }, pcAvatar(p), h('div', { class: 'dev-name' }, h('b', null, p.name), h('span', null, p.os || 'Windows')), pcChip(p.state)),
+      p.areas.length ? pcAreas(p.areas) : h('p', { class: 'muted', style: { margin: 0, fontSize: '13.5px' } }, 'Son état arrivera au prochain envoi, dans un quart d\'heure au plus.'),
+      h('div', { class: 'dev-meta' }, h('span', null, icon('clock'), 'État reçu ', fmt.ago(p.last)), p.server ? h('span', null, icon('server'), 'Serveur Sentinelle') : h('span', { class: 'mono' }, p.ip)));
+    card.addEventListener('click', () => openPc(p.id, refresh));
+    card.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === card) { e.preventDefault(); openPc(p.id, refresh); } });
+    return card;
+  }
+  VIEWS.pcs = async root => {
+    const wait = h('div', { class: 'grid g-2', style: { marginBottom: '18px' } }), list = h('div', { class: 'devs pcs' }), none = h('div'), refused = h('div');
+    const summary = h('p', { class: 'faint', style: { margin: 0, fontSize: '13px', flex: 1 } });
+    const bar = h('div', { class: 'filters' }, summary, h('button', { class: 'btn sm', type: 'button', onclick: () => {
+      const m = modal(h('div', null, h('h2', null, 'Ajouter un PC Windows'), h('p', { class: 'lead' }, 'À refaire sur chaque PC à suivre. Prévenez ses utilisateurs.'), pcSteps(),
+        h('div', { style: { marginTop: '16px' } }, pcPrivacy()), h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: () => m.close() }, 'Compris'))), { label: 'Ajouter un PC' });
+    } }, icon('plus', 'sm'), 'Ajouter un PC'));
+    let first = true;
+    const refresh = async () => {
+      let r;
+      try { r = await api.get('pcs'); setLive('on'); } catch (e) { setLive('err', 'Erreur'); if (first) put(root, errorBox(e)); return; }
+      if (first) { first = false; put(root, bar, wait, none, list, refused, h('div', { style: { marginTop: '18px' } }, pcPrivacy())); }
+      setPcCount(r.pending.length);
+      const n = st => r.pcs.filter(p => st.includes(p.state)).length, bad = n(['crit', 'serious', 'warn']);
+      put(summary, r.pcs.length ? `${r.pcs.length} PC ${r.pcs.length > 1 ? 'suivis' : 'suivi'} · ${n(['ok', 'low'])} en ordre · ${bad} à vérifier${n(['unknown']) ? ` · ${n(['unknown'])} à l'état incomplet` : ''}` : 'Aucun PC suivi pour l\'instant');
+      wait.hidden = !r.pending.length;
+      put(wait, r.pending.map(p => h('div', { class: 'card glow' },
+        h('div', { class: 'card-head' }, pcAvatar(p), h('div', { class: 'grow' }, h('h2', null, p.name), h('p', null, `${p.os || 'Windows'} · ${p.ip} · demande reçue ${fmt.ago(p.first)}`)), h('span', { class: 'chip warn' }, icon('clock'), 'Attend votre accord')),
+        h('div', { class: 'pc-code' }, h('span', null, 'Code de ce PC'), h('b', null, p.code)),
+        h('p', { class: 'muted', style: { fontSize: '13.5px' } }, 'Acceptez-le seulement si le même code est affiché sur ce PC.', p.replaces ? ` Il remplacera « ${p.replaces} » : l'agent y a été réinstallé.` : ''),
+        h('div', { class: 'btns' }, h('button', { class: 'btn primary sm', type: 'button', onclick: () => pcAccept(p, refresh) }, icon('check'), 'Accepter'),
+          h('button', { class: 'btn ghost sm', type: 'button', onclick: () => pcRefuse(p, refresh) }, icon('ban'), 'Refuser')))));
+      put(none, !r.pcs.length ? h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', null, icon('laptop'), 'Suivre un PC Windows')), pcSteps()) : null);
+      put(list, r.pcs.map(p => pcCard(p, refresh)));
+      put(refused, r.refused.length ? [h('div', { class: 'section-title' }, 'PC refusés'), h('div', { class: 'stack', style: { gap: '8px' } }, r.refused.map(p => h('div', { class: 'note-box' }, icon('ban'),
+        h('div', { class: 'grow' }, h('b', null, p.name), ` · code ${p.code}`),
+        h('button', { class: 'btn sm ghost', type: 'button', onclick: () => pcAccept(p, refresh) }, 'Accepter finalement'),
+        h('button', { class: 'btn sm ghost', type: 'button', onclick: () => pcRemove(p, refresh) }, 'Oublier'))))] : null);
+    };
+    await refresh();
+    poll(refresh, 10);
+    const id = (location.hash.match(/^#\/pcs\/([0-9a-f]{16})/) || [])[1];
+    if (id) { history.replaceState(null, '', '#/pcs'); openPc(id, refresh); } // lien d'une alerte
   };
 
   /* ---------- Enfants ---------- */
@@ -1311,7 +1461,7 @@
           a.mitre ? h('div', { class: 'chips', style: { marginTop: '8px' } }, mitre(a.mitre)) : null,
           h('div', { class: 'btns' },
             a.status !== 'resolved' ? a.actions.map(act => h('button', { class: 'btn sm ' + (act.act === 'isolate' ? 'danger' : act.type === 'fix' ? 'primary' : ''), type: 'button',
-              onclick: () => runAction({ ...act, name: a.title.split(' : ').pop() }, load) }, icon(act.act === 'isolate' ? 'isolate' : act.act === 'approve' ? 'check' : act.act === 'block' ? 'lock' : act.act === 'release' ? 'unlock' : 'zap'), act.label)) : null,
+              onclick: () => runAction({ name: a.title.split(' : ').pop(), ...act }, load) }, icon(act.act === 'isolate' ? 'isolate' : (act.href || '').startsWith('#/pcs') ? 'laptop' : act.act === 'approve' ? 'check' : act.act === 'block' ? 'lock' : act.act === 'release' ? 'unlock' : 'zap'), act.label)) : null,
             a.status === 'open' ? h('button', { class: 'btn sm ghost', type: 'button', onclick: () => setStatus(a, 'ack') }, icon('check', 'sm'), 'Accepter le risque') : null,
             a.status === 'open' && a.kind === 'event' ? h('button', { class: 'btn sm ghost', type: 'button', onclick: () => setStatus(a, 'resolved') }, 'Marquer traitée') : null,
             a.status !== 'open' ? h('button', { class: 'btn sm ghost', type: 'button', onclick: () => setStatus(a, 'open') }, 'Rouvrir') : null))))
@@ -1725,7 +1875,7 @@
     let r;
     try { r = await api.get('journal'); setLive('on'); } catch (e) { put(root, errorBox(e)); return; }
     const KIND = { new: ['Nouvel appareil', 'warn'], online: ['Connexion', 'ok'], offline: ['Déconnexion', ''], block: ['Coupure', 'crit'], allow: ['Rétablissement', 'ok'], isolate: ['Isolement', 'crit'],
-      release: ['Fin d\'isolement', 'ok'], schedule: ['Horaire', 'low'], approve: ['Inventaire', 'low'], wol: ['Réveil', 'low'], profile: ['Profil', 'low'], inventory: ['Inventaire', 'low'], notify: ['Notification', 'warn'] };
+      release: ['Fin d\'isolement', 'ok'], schedule: ['Horaire', 'low'], approve: ['Inventaire', 'low'], wol: ['Réveil', 'low'], profile: ['Profil', 'low'], inventory: ['Inventaire', 'low'], pc: ['PC', 'low'], notify: ['Notification', 'warn'] };
     const panel = h('div');
     const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Journal' });
     const show = tab => {

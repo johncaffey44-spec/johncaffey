@@ -1,7 +1,7 @@
 <?php
 /*
- * Sentinelle XDR — base SQLite (data/xdr.sqlite) : inventaire des appareils, alertes,
- * journal d'audit, historique de trafic, programmations.
+ * Sentinelle XDR — base SQLite (data/xdr.sqlite) : inventaire des appareils, PC suivis par l'agent,
+ * alertes, journal d'audit, historique de trafic, programmations.
  */
 declare(strict_types=1);
 
@@ -68,6 +68,12 @@ CREATE TABLE IF NOT EXISTS speedtests (
     down REAL NOT NULL DEFAULT 0, up REAL NOT NULL DEFAULT 0, ping REAL NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS outages (id INTEGER PRIMARY KEY AUTOINCREMENT, start INTEGER NOT NULL, stop INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS agents (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending',
+    seq INTEGER NOT NULL DEFAULT 0, ip TEXT NOT NULL DEFAULT '', mac TEXT NOT NULL DEFAULT '',
+    first_ts INTEGER NOT NULL, last_ts INTEGER NOT NULL, accepted_ts INTEGER NOT NULL DEFAULT 0, clock INTEGER NOT NULL DEFAULT 0,
+    report TEXT NOT NULL DEFAULT '', since TEXT NOT NULL DEFAULT '', demo INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS usage (
     day TEXT NOT NULL, hour INTEGER NOT NULL, mac TEXT NOT NULL, service TEXT NOT NULL, minutes INTEGER NOT NULL,
     PRIMARY KEY (day, hour, mac, service)
@@ -110,6 +116,28 @@ SQL);
     public static function setKv(string $k, string $v): void
     {
         self::q('INSERT INTO kv(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', [$k, $v]);
+    }
+
+    /**
+     * Exécute $work d'un seul bloc. Le verrou d'écriture est pris dès le début (IMMEDIATE) : la tâche planifiée et les
+     * agents des PC écrivent en même temps, et SQLite refuserait sinon une lecture suivie d'une écriture.
+     */
+    public static function tx(callable $work): mixed
+    {
+        $pdo = self::pdo();
+        $pdo->exec('BEGIN IMMEDIATE');
+        try {
+            $r = $work();
+            $pdo->exec('COMMIT');
+            return $r;
+        } catch (Throwable $e) {
+            try {
+                $pdo->exec('ROLLBACK');
+            } catch (Throwable) {
+                // déjà annulée par SQLite
+            }
+            throw $e;
+        }
     }
 
     public static function event(string $kind, string $mac, string $text): void

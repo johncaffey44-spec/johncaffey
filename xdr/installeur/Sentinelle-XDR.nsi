@@ -3,13 +3,16 @@
 ;
 ;   Serveur               sur UN seul PC. Lance tools\Installer-XDR.ps1, qui installe la console dans IIS
 ;                         (et IIS + PHP s'ils manquent), après avoir montré ce qui va changer.
-;   Poste de consultation sur tous les autres. Un raccourci qui ouvre la console du serveur, rien de plus.
+;   Poste de consultation sur tous les autres. Un raccourci qui ouvre la console du serveur.
+;
+; Dans les deux cas, une case ajoute l'agent (tools\Agent-Sentinelle.ps1) : il envoie l'état de ce PC à la console.
 ;
 ; Dans les textes affichés, les espaces devant : ; ? ! et » sont insécables (U+00A0).
 ; Construction : installeur/construire.sh (NSIS 3 ; fournit VERSION, PAQUET et SORTIE).
-; Déploiement silencieux (codes de sortie : 0 réussi, 1 échec, 2 options incorrectes, 3 refusé) :
-;   Sentinelle-XDR-Setup.exe /S /MODE=poste /SERVEUR=http://ADRESSE/xdr/ [/BUREAU=0]
-;   Sentinelle-XDR-Setup.exe /S /MODE=serveur [/PAREFEU=0] [/ADGUARD=1] [/BUREAU=0]
+; Déploiement silencieux (codes de sortie : 0 réussi, 1 échec, 2 options incorrectes, 3 refusé, 4 agent non installé) :
+;   Sentinelle-XDR-Setup.exe /S /MODE=poste /SERVEUR=http://ADRESSE/xdr/ [/AGENT=1] [/BUREAU=0]
+;   Sentinelle-XDR-Setup.exe /S /MODE=serveur [/AGENT=1] [/PAREFEU=0] [/ADGUARD=1] [/BUREAU=0]
+; Sans /AGENT=, une mise à jour silencieuse garde l'agent là où il est, et ne l'ajoute nulle part.
 ; =============================================================================
 Unicode true
 Target amd64-unicode ; en 32 bits, PowerShell et appcmd seraient ceux de SysWOW64
@@ -25,6 +28,7 @@ Target amd64-unicode ; en 32 bits, PowerShell et appcmd seraient ceux de SysWOW6
 !define CLE_PRODUIT "Software\Sentinelle XDR"
 !define CLE_DESINSTALLATION "Software\Microsoft\Windows\CurrentVersion\Uninstall\SentinelleXDR"
 !define SITE "C:\inetpub\wwwroot\xdr"
+!define AGENT "$PROGRAMFILES64\${NOM}\agent" ; même dossier que dans Agent-Sentinelle.ps1
 !define POWERSHELL '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass'
 
 Name "${NOM} ${VERSION}"
@@ -44,6 +48,7 @@ ShowUninstDetails show
 !include FileFunc.nsh
 !include StrFunc.nsh
 !include WinVer.nsh
+!include WordFunc.nsh
 ${StrStr}
 
 Var Role              ; serveur | poste
@@ -51,11 +56,14 @@ Var Serveur           ; adresse du serveur, pour un poste
 Var OptPareFeu
 Var OptAdGuard
 Var OptBureau
+Var OptAgent          ; 1 : installer ou mettre à jour l'agent, 0 : le retirer s'il est là, 2 : ne pas y toucher
+Var CodeAgent         ; code à comparer dans la console, vide si rien n'attend un accord
 Var ModeDonne         ; 1 si /MODE= est sur la ligne de commande
 Var DejaServeur       ; 1 si ce PC héberge déjà Sentinelle
 Var VersionPresente
 Var ServeurCherche    ; 1 quand le réseau a déjà été interrogé
 Var ServeurTrouve     ; version du serveur qui répond, vide sinon
+Var Avertissements
 Var PaquetExtrait
 Var Processus         ; programme en cours (0 si aucun)
 Var AdresseOuvrir
@@ -69,6 +77,7 @@ Var hResultat
 Var hPareFeu
 Var hAdGuard
 Var hBureau
+Var hAgent
 Var hEtat
 Var hBarre
 Var hPlan
@@ -87,7 +96,7 @@ Var hSuivant
 !define MUI_ABORTWARNING
 
 !define MUI_WELCOMEPAGE_TITLE "Installer ${NOM}"
-!define MUI_WELCOMEPAGE_TEXT "Sentinelle XDR est la console de sécurité du réseau de la maison.$\r$\n$\r$\nCe fichier sert pour tous vos PC. Un seul devient le serveur : il surveille le réseau et garde les données. Sur les autres, l'assistant ajoute seulement un raccourci vers ce serveur.$\r$\n$\r$\nCliquez sur Suivant pour choisir le rôle de ce PC."
+!define MUI_WELCOMEPAGE_TEXT "Sentinelle XDR est la console de sécurité du réseau de la maison.$\r$\n$\r$\nCe fichier sert pour tous vos PC. Un seul devient le serveur : il surveille le réseau et garde les données. Sur les autres, l'assistant ajoute un raccourci vers ce serveur et, si vous le voulez, un agent qui lui envoie l'état du PC (antivirus, pare-feu, mises à jour).$\r$\n$\r$\nCliquez sur Suivant pour choisir le rôle de ce PC."
 !insertmacro MUI_PAGE_WELCOME
 
 Page custom PageRole QuitterRole
@@ -176,12 +185,12 @@ Function ${un}AttendreCommande
   StrCpy $Processus 0
 FunctionEnd
 
-; Lance Installer-XDR.ps1 avec les options $R1 et montre sa progression ; $0 : code de sortie
+; Lance le script PowerShell $R1 (chemin entre guillemets, puis options) et montre sa progression ; $0 : code de sortie
 Function ${un}ExecuterScript
   System::Call 'kernel32::CreateDirectoryW(w "$PLUGINSDIR\rapport", p 0)' ; CreateDirectory s'afficherait dans le journal
   ; ouvert ici en partage lecture et écriture (FileOpen interdirait au script d'y écrire)
   System::Call 'kernel32::CreateFileW(w "$PLUGINSDIR\rapport\progression.txt", i 0x80000000, i 3, p 0, i 2, i 0, p 0) p .R3'
-  StrCpy $R2 '${POWERSHELL} -File "$INSTDIR\paquet\tools\Installer-XDR.ps1" -Oui -Rapport "$PLUGINSDIR\rapport" $R1'
+  StrCpy $R2 '${POWERSHELL} -File $R1 -Rapport "$PLUGINSDIR\rapport"'
   Call ${un}LancerCommande
   ${Do}
     StrCpy $0 300
@@ -206,6 +215,29 @@ Function ${un}ExecuterScript
     ${Loop}
   ${LoopWhile} $0 == "attente"
   FileClose $R3
+FunctionEnd
+
+; Retire l'agent de ce PC ; il prévient la console avant de partir
+Function ${un}RetirerAgent
+  ${IfNot} ${FileExists} "${AGENT}\Agent-Sentinelle.ps1"
+    Return
+  ${EndIf}
+  StrCpy $R1 '"${AGENT}\Agent-Sentinelle.ps1" -Desinstaller'
+  Call ${un}ExecuterScript
+  ${If} $0 != "0" ; PowerShell bloqué : l'agent ne doit pas rester pour autant
+    StrCpy $R2 '"$SYSDIR\schtasks.exe" /Delete /F /TN "Sentinelle XDR - Etat du PC"'
+    Call ${un}LancerCommande
+    StrCpy $0 15000
+    Call ${un}AttendreCommande
+    Delete "$SMPROGRAMS\État envoyé à Sentinelle.lnk"
+    Delete "${AGENT}\etat\memoire.json"
+    Delete "${AGENT}\etat\dernier-envoi.json"
+    Delete "${AGENT}\etat\etat-envoye.txt"
+    RMDir "${AGENT}\etat"
+    Delete "${AGENT}\agent.json"
+    Delete "${AGENT}\Agent-Sentinelle.ps1"
+    RMDir "${AGENT}"
+  ${EndIf}
 FunctionEnd
 !macroend
 !insertmacro FonctionsProcessus ""
@@ -252,6 +284,13 @@ Function .onInit
   StrCpy $OptAdGuard 0
   StrCpy $OptBureau 1
   StrCpy $Processus 0
+  ReadRegStr $OptAgent HKLM "${CLE_PRODUIT}" "Agent"
+  ${If} $OptAgent == ""
+    StrCpy $OptAgent 1 ; à l'écran, la case est proposée cochée
+    ${If} ${Silent}
+      StrCpy $OptAgent 2 ; en silencieux, l'agent se demande avec /AGENT=1
+    ${EndIf}
+  ${EndIf}
 
   ReadRegStr $Role HKLM "${CLE_PRODUIT}" "Role"
   ReadRegStr $Serveur HKLM "${CLE_PRODUIT}" "Serveur"
@@ -338,6 +377,13 @@ Function LireOptions
   !insertmacro LireOption "/BUREAU="
   ${If} $R1 == "0"
     StrCpy $OptBureau 0
+  ${EndIf}
+  !insertmacro LireOption "/AGENT="
+  ${If} $R1 == "0"
+  ${OrIf} $R1 == "1"
+    StrCpy $OptAgent $R1
+  ${ElseIf} $R1 != ""
+    Goto incorrect
   ${EndIf}
 
   ${If} ${Silent}
@@ -553,7 +599,7 @@ Function PageRole
   ${NSD_CreateAdditionalRadioButton} 0 54u 100% 11u "P&oste de consultation : tous les autres PC"
   Pop $hPoste
   SendMessage $hPoste ${WM_SETFONT} $Gras 1
-  ${NSD_CreateLabel} 13u 67u 286u 26u "Ajoute un raccourci « Sentinelle XDR » qui ouvre la console du serveur dans sa propre fenêtre. Rien ne tourne en arrière-plan sur ce PC."
+  ${NSD_CreateLabel} 13u 67u 286u 26u "Ajoute un raccourci « Sentinelle XDR » qui ouvre la console du serveur dans sa propre fenêtre et, si vous le voulez, un agent qui lui envoie l'état de ce PC."
   Pop $0
 
   ${If} $DejaServeur = 1
@@ -591,6 +637,10 @@ Function QuitterRole
   ${EndIf}
 FunctionEnd
 
+; Case présente sur la page de l'adresse (poste) et sur celle des options (serveur) ; la console en reprend l'intitulé
+!define CASE_AGENT "En&voyer l'état de ce PC à la console"
+!define TEXTE_AGENT "Un agent en lecture seule suit l'antivirus, le pare-feu et les mises à jour de ce PC. Il ne lit ni fichiers, ni messages, ni navigation, et n'obéit à aucun ordre."
+
 ; -----------------------------------------------------------------------------
 ; Page : adresse du serveur (poste de consultation)
 ; -----------------------------------------------------------------------------
@@ -612,14 +662,21 @@ Function PageAdresse
   ${NSD_CreateButton} 228u 12u 72u 15u "&Tester"
   Pop $0
   ${NSD_OnClick} $0 CliquerTester
-  ${NSD_CreateLabel} 0 32u 100% 26u ""
+  ${NSD_CreateLabel} 0 31u 100% 18u ""
   Pop $hResultat
-  ${NSD_CreateCheckbox} 0 64u 100% 11u "Ajouter aussi un raccourci sur le &Bureau"
+  ${NSD_CreateCheckbox} 0 53u 100% 11u "${CASE_AGENT}"
+  Pop $hAgent
+  ${If} $OptAgent = 1
+    ${NSD_Check} $hAgent
+  ${EndIf}
+  ${NSD_CreateLabel} 13u 65u 286u 34u "${TEXTE_AGENT} Prévenez les personnes qui utilisent ce PC : ce qui part se lit dans son menu Démarrer."
+  Pop $0
+  ${NSD_CreateCheckbox} 0 102u 100% 11u "Ajouter aussi un raccourci sur le &Bureau"
   Pop $hBureau
   ${If} $OptBureau = 1
     ${NSD_Check} $hBureau
   ${EndIf}
-  ${NSD_CreateLabel} 0 88u 100% 42u "Ce PC doit être relié au réseau de la maison (câble, Wi-Fi ou VPN).$\r$\n$\r$\nSur un téléphone ou une tablette, il n'y a rien à installer : ouvrez cette adresse dans le navigateur."
+  ${NSD_CreateLabel} 0 119u 100% 18u "Ce PC doit être relié au réseau de la maison (câble ou Wi-Fi). Sur un téléphone ou une tablette, il n'y a rien à installer : ouvrez cette adresse dans le navigateur."
   Pop $0
   GetDlgItem $hSuivant $HWNDPARENT 1
   SendMessage $hSuivant ${WM_SETTEXT} 0 "STR:&Installer"
@@ -659,12 +716,21 @@ Function QuitterAdresse
     Abort
   ${EndIf}
   ${NSD_SetText} $hAdresse "$Serveur"
+  ${NSD_GetState} $hBureau $OptBureau
+  ${NSD_GetState} $hAgent $OptAgent
   Call TesterServeur
   ${If} $ServeurTrouve == ""
-    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Aucun serveur Sentinelle ne répond à $Serveur$\r$\n$\r$\nVérifiez l'adresse, que le PC serveur est allumé et que ce PC est sur le réseau de la maison.$\r$\n$\r$\nCréer quand même le raccourci ?" IDYES +2
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Aucun serveur Sentinelle ne répond à $Serveur$\r$\n$\r$\nVérifiez l'adresse, que le PC serveur est allumé et que ce PC est sur le réseau de la maison.$\r$\n$\r$\nCréer quand même le raccourci ? L'agent, lui, a besoin du serveur : il ne sera ni ajouté, ni modifié." IDYES +2
     Abort
+    StrCpy $OptAgent 2
+  ${ElseIf} $OptAgent = 1
+    ${VersionCompare} "$ServeurTrouve" "1.4.0" $0
+    ${If} $0 = 2
+      MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Le serveur est en version $ServeurTrouve : il ne sait pas encore recevoir l'état des PC.$\r$\n$\r$\nMettez-le d'abord à jour en lançant ce même fichier sur le PC serveur, puis revenez ici.$\r$\n$\r$\nContinuer quand même, sans l'agent ?" IDYES +2
+      Abort
+      StrCpy $OptAgent 2
+    ${EndIf}
   ${EndIf}
-  ${NSD_GetState} $hBureau $OptBureau
 FunctionEnd
 
 ; -----------------------------------------------------------------------------
@@ -685,9 +751,16 @@ Function PageOptions
   ${If} $OptPareFeu = 1
     ${NSD_Check} $hPareFeu
   ${EndIf}
-  ${NSD_CreateLabel} 13u 13u 286u 26u "Règle le pare-feu Windows : la console n'est joignable que depuis chez vous (et par VPN). Sans cela, Internet pourrait l'atteindre en IPv6."
+  ${NSD_CreateLabel} 13u 13u 286u 18u "Règle le pare-feu Windows : la console n'est joignable que depuis chez vous (et par VPN). Sans cela, Internet pourrait l'atteindre en IPv6."
   Pop $0
-  ${NSD_CreateCheckbox} 0 45u 100% 11u "Installer aussi AdGuard &Home (gratuit)"
+  ${NSD_CreateCheckbox} 0 35u 100% 11u "${CASE_AGENT}"
+  Pop $hAgent
+  ${If} $OptAgent = 1
+    ${NSD_Check} $hAgent
+  ${EndIf}
+  ${NSD_CreateLabel} 13u 47u 286u 18u "${TEXTE_AGENT}"
+  Pop $0
+  ${NSD_CreateCheckbox} 0 69u 100% 11u "Installer aussi AdGuard &Home (gratuit)"
   Pop $hAdGuard
   ${If} $OptAdGuard = 1
     ${NSD_Check} $hAdGuard
@@ -697,11 +770,11 @@ Function PageOptions
     ${NSD_Uncheck} $hAdGuard
     EnableWindow $hAdGuard 0
   ${Else}
-    StrCpy $1 "Nécessaire à l'onglet Enfants : il montre les applications utilisées et filtre par le DNS. Vous pourrez aussi l'ajouter plus tard en relançant ce fichier."
+    StrCpy $1 "Nécessaire à l'onglet Enfants : il montre les applications utilisées et filtre par le DNS. Vous pourrez l'ajouter plus tard en relançant ce fichier."
   ${EndIf}
-  ${NSD_CreateLabel} 13u 57u 286u 26u "$1"
+  ${NSD_CreateLabel} 13u 81u 286u 18u "$1"
   Pop $0
-  ${NSD_CreateCheckbox} 0 89u 100% 11u "Ajouter un raccourci sur le &Bureau"
+  ${NSD_CreateCheckbox} 0 103u 100% 11u "Ajouter un raccourci sur le &Bureau"
   Pop $hBureau
   ${If} $OptBureau = 1
     ${NSD_Check} $hBureau
@@ -711,7 +784,7 @@ Function PageOptions
   ${Else}
     StrCpy $1 "La console va dans ${SITE}, les données dans C:\SentinelleDonnees. Pour d'autres dossiers, utilisez la version ZIP et INSTALLER.cmd."
   ${EndIf}
-  ${NSD_CreateLabel} 0 110u 100% 28u "$1"
+  ${NSD_CreateLabel} 0 120u 100% 18u "$1"
   Pop $0
   GetDlgItem $hSuivant $HWNDPARENT 1
   SendMessage $hSuivant ${WM_SETTEXT} 0 "STR:&Analyser >"
@@ -721,6 +794,7 @@ FunctionEnd
 Function QuitterOptions
   ${NSD_GetState} $hPareFeu $OptPareFeu
   ${NSD_GetState} $hAdGuard $OptAdGuard
+  ${NSD_GetState} $hAgent $OptAgent
   ${NSD_GetState} $hBureau $OptBureau
 FunctionEnd
 
@@ -802,13 +876,26 @@ Function SuivreAnalyse
     StrCpy $1 "sans résultat ($1)"
     SendMessage $hPlan ${EM_REPLACESEL} 0 "STR:PowerShell s'est arrêté $1.$\r$\n$\r$\nCauses possibles : une règle de sécurité de ce PC bloque les scripts, ou un antivirus. Pour voir le message exact, utilisez la version ZIP et INSTALLER.cmd."
   ${Else}
+    StrCpy $4 ""
+    ${If} $1 == "0"
+      ${If} $OptAgent = 1
+        StrCpy $4 "ajouter l'agent"
+        ${If} ${FileExists} "${AGENT}\agent.json"
+          StrCpy $4 "mettre à jour l'agent"
+        ${EndIf}
+        StrCpy $4 "$\r$\n  - $4 : tous les quarts d'heure, une tâche planifiée lit l'état de ce PC et l'envoie à la console$\r$\n"
+      ${ElseIf} ${FileExists} "${AGENT}\agent.json"
+        StrCpy $4 "$\r$\n  - retirer l'agent : l'état de ce PC ne sera plus suivi$\r$\n"
+      ${EndIf}
+    ${EndIf}
     ${Do}
       ClearErrors
       FileReadUTF16LE $2 $3
       ${If} ${Errors}
         ${ExitDo}
       ${EndIf}
-      SendMessage $hPlan ${EM_REPLACESEL} 0 "STR:$3"
+      SendMessage $hPlan ${EM_REPLACESEL} 0 "STR:$3$4" ; $4 suit la première ligne, qui est le titre de la liste
+      StrCpy $4 ""
     ${Loop}
     FileClose $2
   ${EndIf}
@@ -892,6 +979,45 @@ Function CreerRaccourci
   ${EndIf}
 FunctionEnd
 
+; Installe, met à jour ou retire l'agent, selon $OptAgent. La console de ce PC est à l'adresse $AdresseOuvrir.
+Function GererAgent
+  StrCpy $CodeAgent ""
+  ${If} $OptAgent = 0
+    Call RetirerAgent
+    WriteRegStr HKLM "${CLE_PRODUIT}" "Agent" "0"
+  ${ElseIf} $OptAgent = 1
+    DetailPrint "Agent de ce PC"
+    SetDetailsPrint none
+    SetOutPath "${AGENT}"
+    File "${PAQUET}/tools/Agent-Sentinelle.ps1"
+    SetOutPath "$WINDIR"
+    Delete "$PLUGINSDIR\rapport\agent.ini"
+    SetDetailsPrint both
+    StrCpy $R1 '"${AGENT}\Agent-Sentinelle.ps1" -Installer -Serveur "$AdresseOuvrir"'
+    Call ExecuterScript
+    ReadINIStr $1 "$PLUGINSDIR\rapport\agent.ini" "Agent" "Message"
+    ReadINIStr $2 "$PLUGINSDIR\rapport\agent.ini" "Agent" "Resultat"
+    ${If} $0 != "0"
+      ${If} $1 == ""
+        StrCpy $1 "Windows empêche l'agent de fonctionner (code $0) : le Contrôle intelligent des applications ou une règle de sécurité bloque les scripts non signés."
+      ${EndIf}
+      ${IfNot} ${FileExists} "${AGENT}\agent.json" ; première installation : rien ne doit rester
+        Delete "${AGENT}\Agent-Sentinelle.ps1"
+        RMDir "${AGENT}"
+      ${EndIf}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "L'agent n'a pas pu être installé ou mis à jour :$\r$\n$\r$\n$1$\r$\n$\r$\nLe reste de l'installation est terminé. Pour réessayer, relancez ce fichier." /SD IDOK
+      SetErrorLevel 4
+    ${Else}
+      WriteRegStr HKLM "${CLE_PRODUIT}" "Agent" "1"
+      ${If} $2 = 10
+        ReadINIStr $CodeAgent "$PLUGINSDIR\rapport\agent.ini" "Agent" "Code"
+      ${ElseIf} $2 <> 0
+        MessageBox MB_OK|MB_ICONEXCLAMATION "L'agent est installé, mais son premier envoi n'a pas abouti :$\r$\n$\r$\n$1$\r$\n$\r$\nIl réessaiera tous les quarts d'heure." /SD IDOK
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
 Function InstallerPoste
   StrCpy $AdresseOuvrir $Serveur
   Call EnregistrerProgramme
@@ -904,9 +1030,10 @@ Function InstallerPoste
     Call CreerRaccourci
     StrCpy $TexteFin "$TexteFin et sur le Bureau"
   ${EndIf}
+  DetailPrint "Raccourci créé vers $AdresseOuvrir"
+  Call GererAgent
   StrCpy $TitreFin "Ce PC est prêt"
   StrCpy $TexteFin "$TexteFin.$\r$\n$\r$\nIl ouvre la console du serveur :$\r$\n$AdresseOuvrir$\r$\n$\r$\nConnectez-vous avec le mot de passe choisi sur le serveur."
-  DetailPrint "Raccourci créé vers $AdresseOuvrir"
 FunctionEnd
 
 Function InstallerServeur
@@ -921,7 +1048,7 @@ Function InstallerServeur
   Call EnregistrerProgramme
 
   Call OptionsScript
-  StrCpy $R1 '-DossierJournal "$INSTDIR\journaux" $R1'
+  StrCpy $R1 '"$INSTDIR\paquet\tools\Installer-XDR.ps1" -Oui -DossierJournal "$INSTDIR\journaux" $R1'
   Call ExecuterScript
   ${If} $0 != "0"
     ReadINIStr $1 "$PLUGINSDIR\rapport\resume.ini" "Resultat" "Erreur"
@@ -935,7 +1062,7 @@ Function InstallerServeur
 
   ReadINIStr $AdresseOuvrir "$PLUGINSDIR\rapport\resume.ini" "Resultat" "AdresseLocale"
   ReadINIStr $Serveur "$PLUGINSDIR\rapport\resume.ini" "Resultat" "AdresseMaison"
-  ReadINIStr $2 "$PLUGINSDIR\rapport\resume.ini" "Resultat" "Avertissements"
+  ReadINIStr $Avertissements "$PLUGINSDIR\rapport\resume.ini" "Resultat" "Avertissements"
   ${If} $AdresseOuvrir == ""
     StrCpy $AdresseOuvrir "http://localhost/xdr/"
   ${EndIf}
@@ -955,13 +1082,14 @@ Function InstallerServeur
     Call CreerRaccourci
   ${EndIf}
 
+  Call GererAgent
   StrCpy $TitreFin "Le serveur est en service"
   StrCpy $TexteFin "Sur les autres PC, lancez ce même fichier, choisissez « Poste de consultation » et indiquez :$\r$\n$Serveur"
   ${If} $DejaServeur != 1
     StrCpy $TexteFin "$TexteFin$\r$\n$\r$\nOuvrez d'abord Sentinelle sur CE PC : le mot de passe se choisit uniquement ici."
   ${EndIf}
-  ${If} $2 > 0
-    StrCpy $TexteFin "$TexteFin$\r$\n$\r$\n$2 point(s) à regarder : menu Démarrer > ${NOM} > Journaux d'installation."
+  ${If} $Avertissements > 0
+    StrCpy $TexteFin "$TexteFin$\r$\n$\r$\n$Avertissements point(s) à regarder : menu Démarrer > ${NOM} > Journaux d'installation."
   ${EndIf}
 FunctionEnd
 
@@ -969,7 +1097,19 @@ FunctionEnd
 ; Dernière page
 ; -----------------------------------------------------------------------------
 Function MontrerFin
-  ${If} $Role == "serveur"
+  ${If} $CodeAgent != "" ; le code à comparer dans la console s'affiche en grand
+    !insertmacro PlacerControle $mui.FinishPage.Text 120 40 195 78
+    ${NSD_CreateLabel} 120u 120u 195u 17u "Pour suivre l'état de ce PC, ouvrez « Mes PC » dans la console et acceptez-le s'il y porte ce code :"
+    Pop $0
+    SetCtlColors $0 "" "${MUI_BGCOLOR}"
+    ${NSD_CreateLabel} 120u 138u 195u 15u "$CodeAgent"
+    Pop $0
+    SetCtlColors $0 "" "${MUI_BGCOLOR}"
+    CreateFont $1 "Consolas" 15 700
+    SendMessage $0 ${WM_SETFONT} $1 1
+    !insertmacro PlacerControle $mui.FinishPage.Run 120 158 195 10
+    !insertmacro PlacerControle $mui.FinishPage.ShowReadme 120 172 195 10
+  ${ElseIf} $Role == "serveur"
     !insertmacro PlacerControle $mui.FinishPage.Text 120 45 195 88
     !insertmacro PlacerControle $mui.FinishPage.Run 120 139 195 10
     !insertmacro PlacerControle $mui.FinishPage.ShowReadme 120 156 195 10
@@ -1015,19 +1155,23 @@ Function un.onInit
   ${Else}
     StrCpy $TexteFin "Le raccourci vers la console sera retiré de ce PC. Le serveur n'est pas modifié."
   ${EndIf}
+  ${If} ${FileExists} "${AGENT}\Agent-Sentinelle.ps1"
+    StrCpy $TexteFin "$TexteFin$\r$\n$\r$\nL'agent sera retiré aussi : l'état de ce PC ne sera plus suivi."
+  ${EndIf}
 FunctionEnd
 
 Function un.MontrerConfirmation
   ${If} $Role == "serveur"
-    !insertmacro PlacerControle $mui.UnConfirmPage.Text 0 0 300 66
-    !insertmacro PlacerControle $mui.UnConfirmPage.DirectoryText 0 80 60 8
-    !insertmacro PlacerControle $mui.UnConfirmPage.Directory 65 78 234 12
+    !insertmacro PlacerControle $mui.UnConfirmPage.Text 0 0 300 84
+    !insertmacro PlacerControle $mui.UnConfirmPage.DirectoryText 0 98 60 8
+    !insertmacro PlacerControle $mui.UnConfirmPage.Directory 65 96 234 12
   ${EndIf}
 FunctionEnd
 
 Section "Uninstall"
+  Call un.RetirerAgent
   ${If} $Role == "serveur"
-    StrCpy $R1 '-Desinstaller -DossierJournal "$TEMP"'
+    StrCpy $R1 '"$INSTDIR\paquet\tools\Installer-XDR.ps1" -Oui -Desinstaller -DossierJournal "$TEMP"'
     Call un.ExecuterScript
     ${If} $0 != "0"
       MessageBox MB_YESNO|MB_ICONEXCLAMATION "La console n'a pas pu être retirée d'IIS (voir les détails dans cette fenêtre).$\r$\n$\r$\nRetirer quand même le programme de la liste des applications ?" /SD IDNO IDYES suite

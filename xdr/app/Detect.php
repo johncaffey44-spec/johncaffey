@@ -341,15 +341,16 @@ final class Detect
         return self::persist($d->f, $complete);
     }
 
-    /** Enregistre les constats ; renvoie ceux qui deviennent (ou redeviennent) des alertes ouvertes. */
-    public static function persist(array $findings, bool $autoResolve = true): array
+    /**
+     * Enregistre les constats ; renvoie ceux qui deviennent (ou redeviennent) des alertes ouvertes.
+     * $pcs : constats sur l'état des PC (règles « pc_… », classe Pcs). Chaque famille ne referme que ses propres alertes.
+     */
+    public static function persist(array $findings, bool $autoResolve = true, bool $pcs = false): array
     {
-        $now = time();
-        $pdo = Db::pdo();
-        $new = [];
-        $seen = [];
-        $pdo->beginTransaction();
-        try {
+        return Db::tx(static function () use ($findings, $autoResolve, $pcs): array {
+            $now = time();
+            $new = [];
+            $seen = [];
             foreach ($findings as $x) {
                 $seen[$x['fp']] = true;
                 $row = Db::one('SELECT id, status FROM alerts WHERE fp = ?', [$x['fp']]);
@@ -357,7 +358,7 @@ final class Detect
                     Db::q('INSERT INTO alerts(fp, rule, kind, severity, mac, title, detail, mitre, fix, action, status, first_ts, last_ts)
                            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'open\', ?, ?)',
                         [$x['fp'], $x['rule'], $x['kind'], $x['severity'], $x['mac'], $x['title'], $x['detail'], $x['mitre'], $x['fix'], $x['action'], $now, $now]);
-                    $x['id'] = (int)$pdo->lastInsertId();
+                    $x['id'] = (int)Db::pdo()->lastInsertId();
                     $new[] = $x;
                 } else {
                     Db::q("UPDATE alerts SET severity = ?, mac = ?, title = ?, detail = ?, mitre = ?, fix = ?, action = ?,
@@ -372,17 +373,13 @@ final class Detect
                 }
             }
             if ($autoResolve) {
-                foreach (Db::all("SELECT id, fp FROM alerts WHERE kind = 'state' AND status != 'resolved'") as $r) {
+                foreach (Db::all("SELECT id, fp FROM alerts WHERE kind = 'state' AND status != 'resolved' AND substr(rule, 1, 3) " . ($pcs ? '=' : '!=') . " 'pc_'") as $r) {
                     if (!isset($seen[$r['fp']])) Db::q("UPDATE alerts SET status = 'resolved', resolved_ts = ? WHERE id = ?", [$now, $r['id']]);
                 }
             }
             Db::q("UPDATE alerts SET status = 'resolved', resolved_ts = ? WHERE kind IN ('event', 'parent') AND status = 'open' AND last_ts < ?", [$now, $now - 7 * 86400]);
-            $pdo->commit();
-        } catch (Throwable $e) {
-            $pdo->rollBack();
-            throw $e;
-        }
-        return $new;
+            return $new;
+        });
     }
 
     public static function score(): array

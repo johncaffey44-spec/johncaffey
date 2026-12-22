@@ -49,7 +49,7 @@ try {
     }
     if (in_array('--check', $args, true) || $args === []) {
         out('Sentinelle XDR ' . XDR_VERSION . ' — PHP ' . PHP_VERSION . ' (' . PHP_OS_FAMILY . ')');
-        foreach (['curl', 'pdo_sqlite', 'mbstring', 'simplexml', 'session'] as $ext) {
+        foreach (['curl', 'openssl', 'pdo_sqlite', 'mbstring', 'simplexml', 'session'] as $ext) {
             out(sprintf('  %-12s %s', $ext, extension_loaded($ext) ? 'OK' : 'MANQUANTE — php.ini : extension=' . $ext));
         }
         out('  données      ' . data_dir() . (is_writable(data_dir()) ? ' (écriture OK)' : ' (PAS accessible en écriture)'));

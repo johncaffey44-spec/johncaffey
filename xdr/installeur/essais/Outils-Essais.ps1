@@ -1,0 +1,195 @@
+﻿<#
+    Outils communs aux essais automatiques sur Windows : contrôles, journaux, requêtes, faux serveur Sentinelle, agent.
+    Chargé par Essayer-Installateur.ps1 et Essayer-Agent.ps1, qui fournissent $Dossier et $Resultats.
+#>
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Essai réservé à GitHub Actions : il modifie Windows en profondeur.' }
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+
+$setup = (Get-ChildItem (Join-Path $Dossier 'Sentinelle-XDR-Setup-*.exe'))[0].FullName
+$zip = (Get-ChildItem (Join-Path $Dossier 'Sentinelle-XDR-*.zip'))[0].FullName
+$version = $setup -replace '^.*-(\d+\.\d+\.\d+)\.exe$', '$1'
+$programme = Join-Path $env:ProgramFiles 'Sentinelle XDR'
+$desinstaller = Join-Path $programme 'Desinstaller.exe'
+$menu = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'
+$bureau = Join-Path $env:PUBLIC 'Desktop'
+$cleProduit = 'HKLM:\Software\Sentinelle XDR'
+$cleDesinstallation = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SentinelleXDR'
+$appcmd = Join-Path $env:windir 'System32\inetsrv\appcmd.exe'
+$base = 'http://localhost/xdr/'
+$dossierDonnees = 'C:\SentinelleDonnees'
+New-Item -ItemType Directory -Path $Resultats -Force | Out-Null
+$Resultats = (Resolve-Path $Resultats).Path
+$script:Echecs = New-Object 'System.Collections.Generic.List[string]'
+
+function Titre([string]$Texte) { Write-Host ''; Write-Host ('=== ' + $Texte + ' ===') }
+function Verifier([string]$Quoi, $Vrai, $Constat = '') {
+    if ($Vrai) { Write-Host ('  OK      ' + $Quoi); return }
+    Write-Host ('::error::' + $Quoi + ' [' + ([string]$Constat -replace '\s+', ' ') + ']')
+    $script:Echecs.Add($Quoi)
+}
+function Lancer([string]$Programme, [string]$Arguments) {
+    $chrono = [System.Diagnostics.Stopwatch]::StartNew()
+    $p = Start-Process -FilePath $Programme -ArgumentList $Arguments -Wait -PassThru
+    Write-Host ('  > ' + (Split-Path -Leaf $Programme) + ' ' + $Arguments + ' : code ' + $p.ExitCode + ', ' + [int]$chrono.Elapsed.TotalSeconds + ' s')
+    return $p.ExitCode
+}
+function Natif([string]$Programme, [string[]]$Arguments) {
+    $ErrorActionPreference = 'Continue'
+    return ((& $Programme @Arguments 2>&1 | ForEach-Object { [string]$_ }) -join "`n")
+}
+function Demander([string]$Url, [hashtable]$Options = @{}) {
+    try {
+        $r = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 90 @Options
+        return [pscustomobject]@{ Code = [int]$r.StatusCode; Texte = [string]$r.Content }
+    } catch {
+        $code = 0
+        if ($null -ne $_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
+        return [pscustomobject]@{ Code = $code; Texte = [string]$_.Exception.Message }
+    }
+}
+function Donnees([string]$Action) {
+    $r = Demander ($base + 'api.php?action=' + $Action)
+    try { return ($r.Texte | ConvertFrom-Json).data } catch { return $null }
+}
+# Montre le dernier journal d'installation ; son texte reste dans $script:Journal
+function Montrer-Journal {
+    $script:Journal = ''
+    $j = Get-ChildItem (Join-Path $programme 'journaux') -Filter '*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+    if ($null -eq $j) { Write-Host '  (aucun journal)'; return }
+    Copy-Item $j.FullName $Resultats -Force
+    $script:Journal = [System.IO.File]::ReadAllText($j.FullName)
+    Write-Host ('::group::' + $j.Name); Write-Host $script:Journal; Write-Host '::endgroup::'
+}
+function Raccourci([string]$Fichier) {
+    if (-not (Test-Path -LiteralPath $Fichier)) { return $null }
+    return (New-Object -ComObject WScript.Shell).CreateShortcut($Fichier)
+}
+
+function Conclure {
+    Titre 'Bilan'
+    if ($script:Echecs.Count -eq 0) { Write-Host '  Tous les contrôles sont réussis.'; exit 0 }
+    Write-Host ('  ' + $script:Echecs.Count + ' contrôle(s) en échec :')
+    $script:Echecs | ForEach-Object { Write-Host ('   - ' + $_) }
+    exit 1
+}
+
+# =============================================================================
+# Faux serveur Sentinelle : la version annoncée et la réponse faite aux agents se règlent en cours d'essai
+# =============================================================================
+
+function Regler-FauxServeur([string]$Version, [int]$Code = 401, [string]$Reponse = '{"ok":false,"error":"Session expirée : reconnectez-vous.","code":"auth"}') {
+    [System.IO.File]::WriteAllLines((Join-Path $script:DossierFaux 'reglage.txt'), @($Version, [string]$Code, $Reponse))
+}
+function Ouvrir-FauxServeur([int]$Port) {
+    $script:DossierFaux = Join-Path $env:RUNNER_TEMP ('faux-serveur-' + $Port)
+    New-Item -ItemType Directory -Path $script:DossierFaux -Force | Out-Null
+    Regler-FauxServeur '1.2.2'
+    $script:Faux = Start-Job -ArgumentList $Port, $script:DossierFaux {
+        param($Port, $Dossier)
+        $h = New-Object System.Net.HttpListener
+        $h.Prefixes.Add('http://+:' + $Port + '/'); $h.Start()
+        while ($true) {
+            $c = $h.GetContext()
+            $reglage = [System.IO.File]::ReadAllLines((Join-Path $Dossier 'reglage.txt'))
+            $texte = '{"ok":true,"data":{"needs_setup":false,"setup_allowed":false,"authenticated":false,"version":"' + $reglage[0] + '"}}'
+            if ($c.Request.HttpMethod -eq 'POST') {
+                $lecteur = New-Object System.IO.StreamReader($c.Request.InputStream)
+                [System.IO.File]::WriteAllText((Join-Path $Dossier 'message.json'), $lecteur.ReadToEnd())
+                $c.Response.StatusCode = [int]$reglage[1]
+                $texte = $reglage[2]
+            }
+            $octets = [System.Text.Encoding]::UTF8.GetBytes($texte)
+            $c.Response.ContentType = 'application/json; charset=utf-8'
+            $c.Response.OutputStream.Write($octets, 0, $octets.Length)
+            $c.Response.Close()
+        }
+    }
+    $limite = (Get-Date).AddSeconds(60)
+    while ((Demander ('http://localhost:' + $Port + '/xdr/')).Code -ne 200 -and (Get-Date) -lt $limite) { Start-Sleep -Seconds 1 }
+}
+function Fermer-FauxServeur { Stop-Job $script:Faux; Remove-Job $script:Faux -Force }
+# Dernier message d'agent reçu par le faux serveur : contenu, et signature vérifiée avec la seule clé publique du message
+function Lire-Message {
+    $m = [System.IO.File]::ReadAllText((Join-Path $script:DossierFaux 'message.json')) | ConvertFrom-Json
+    $donnees = [Convert]::FromBase64String($m.data)
+    $cle = New-Object System.Security.Cryptography.RSAParameters
+    $cle.Modulus = [Convert]::FromBase64String($m.n)
+    $cle.Exponent = [byte[]](1, 0, 1)
+    $rsa = New-Object System.Security.Cryptography.RSACng
+    $rsa.ImportParameters($cle)
+    $signe = [byte[]]([System.Text.Encoding]::ASCII.GetBytes("sentinelle-agent-v1`n") + $donnees)
+    return [pscustomobject]@{
+        Signe = $rsa.VerifyData($signe, [Convert]::FromBase64String($m.sig), [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        Texte = [System.Text.Encoding]::UTF8.GetString($donnees)
+        Rapport = [System.Text.Encoding]::UTF8.GetString($donnees) | ConvertFrom-Json
+    }
+}
+
+# =============================================================================
+# Agent
+# =============================================================================
+
+$dossierAgent = Join-Path $programme 'agent'
+$tacheAgent = 'Sentinelle XDR - Etat du PC'
+$raccourciAgent = Join-Path $menu 'État envoyé à Sentinelle.lnk'
+$fichierLisible = Join-Path $dossierAgent 'etat\etat-envoye.txt'
+$fichierEnvoi = Join-Path $dossierAgent 'etat\dernier-envoi.json'
+
+# Lit un fichier JSON sans gêner l'agent, qui l'écrit peut-être au même moment
+function Lire-Json([string]$Chemin) {
+    for ($essai = 1; ; $essai++) {
+        try {
+            $flux = New-Object System.IO.FileStream($Chemin, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]'ReadWrite, Delete')
+            try { $contenu = (New-Object System.IO.StreamReader($flux)).ReadToEnd() | ConvertFrom-Json } finally { $flux.Close() }
+            if ($null -ne $contenu) { return $contenu }
+        } catch { if ($essai -ge 10) { throw } }
+        Start-Sleep -Milliseconds 200
+    }
+}
+function Lire-Reglages { return (Lire-Json (Join-Path $dossierAgent 'agent.json')) }
+function Lire-Memoire { return (Lire-Json (Join-Path $dossierAgent 'etat\memoire.json')) }
+function Resultat-Agent { return [int64](Get-ScheduledTaskInfo -TaskName $tacheAgent).LastTaskResult }
+function Cle-Agent {
+    return [System.Security.Cryptography.CngKey]::Exists('Sentinelle-XDR-Agent', [System.Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider, [System.Security.Cryptography.CngKeyOpenOptions]::MachineKey)
+}
+function Montrer-Agent {
+    if (-not (Test-Path -LiteralPath $fichierLisible)) { Write-Host '  (pas de fichier « État envoyé »)'; return }
+    Copy-Item $fichierLisible $Resultats -Force
+    Write-Host '::group::État envoyé à Sentinelle'; Write-Host ([System.IO.File]::ReadAllText($fichierLisible)); Write-Host '::endgroup::'
+}
+# Comptes capables de modifier un fichier ou un dossier, en dehors de Windows lui-même et des administrateurs
+function Qui-Modifie([string]$Chemin) {
+    $modifier = [int][System.Security.AccessControl.FileSystemRights]'Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+    return (@((Get-Acl -LiteralPath $Chemin).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | Where-Object {
+                [string]$_.AccessControlType -eq 'Allow' -and ([int]$_.FileSystemRights -band $modifier) -and
+                [string]$_.IdentityReference -notmatch '^(S-1-5-18|S-1-5-32-544|S-1-3-0|S-1-5-80-956008885-.*)$' # Système, Administrateurs, Créateur, TrustedInstaller
+            } | ForEach-Object { [string]$_.IdentityReference }) | Sort-Object -Unique) -join ','
+}
+
+# Tout ce qui doit être vrai d'un PC où l'agent vient d'être installé ; $Attendu : 0 reçu, 10 en attente d'accord
+function Controler-Agent([int64]$Attendu) {
+    $resultat = 0
+    if ($null -ne (Get-ScheduledTask -TaskName $tacheAgent -ErrorAction SilentlyContinue)) { $resultat = Resultat-Agent } else { $resultat = -1 }
+    Verifier ('agent : résultat ' + $Attendu) ($resultat -eq $Attendu) $resultat
+    if ($resultat -eq -1) { return }
+    $tache = Get-ScheduledTask -TaskName $tacheAgent
+    Verifier 'agent : compte Service local, sans droits d''administrateur' ([string]$tache.Principal.UserId -match '^(S-1-5-19|LOCAL SERVICE)$' -and [string]$tache.Principal.RunLevel -eq 'Limited') $tache.Principal.UserId
+    Verifier 'agent : démarrage, quart d''heure, antivirus et pare-feu' (@($tache.Triggers).Count -eq 4) @($tache.Triggers).Count
+    Verifier 'agent : seuls les administrateurs modifient le programme et ses réglages' ((Qui-Modifie $dossierAgent) -eq '' -and (Qui-Modifie (Join-Path $dossierAgent 'Agent-Sentinelle.ps1')) -eq '' -and (Qui-Modifie (Join-Path $dossierAgent 'agent.json')) -eq '') (Qui-Modifie $dossierAgent)
+    Verifier 'agent : Service local n''écrit que dans « etat »' ((Qui-Modifie (Join-Path $dossierAgent 'etat')) -eq 'S-1-5-19') (Qui-Modifie (Join-Path $dossierAgent 'etat'))
+    Verifier 'agent : clé de signature présente' (Cle-Agent)
+    $l = Raccourci $raccourciAgent
+    Verifier 'agent : raccourci « État envoyé à Sentinelle »' ($null -ne $l -and $l.TargetPath -match 'notepad\.exe$' -and $l.Arguments -eq ('"' + $fichierLisible + '"')) ($l.TargetPath + ' ' + $l.Arguments)
+    $lisible = [System.IO.File]::ReadAllText($fichierLisible)
+    Verifier 'agent : le fichier lisible montre le code et, mot pour mot, le dernier envoi' ($lisible.Contains([string](Lire-Reglages).code) -and $lisible.Contains([System.IO.File]::ReadAllText($fichierEnvoi)))
+}
+function Controler-SansAgent([string]$Quand) {
+    $restes = @()
+    if ($null -ne (Get-ScheduledTask -TaskName $tacheAgent -ErrorAction SilentlyContinue)) { $restes += 'tâche' }
+    if (Test-Path -LiteralPath $dossierAgent) { $restes += 'dossier' }
+    if (Test-Path -LiteralPath $raccourciAgent) { $restes += 'raccourci' }
+    if (Cle-Agent) { $restes += 'clé' }
+    Verifier ('aucune trace de l''agent ' + $Quand) ($restes.Count -eq 0) ($restes -join ', ')
+}

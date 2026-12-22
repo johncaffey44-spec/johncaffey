@@ -16,7 +16,7 @@ if (PHP_VERSION_ID < 80100) {
 ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 
-const XDR_VERSION = '1.3.0';
+const XDR_VERSION = '1.4.0';
 define('XDR_ROOT', str_replace('\\', '/', dirname(__DIR__)));
 
 /* ---------------------------------------------------------------------------------------
@@ -347,7 +347,7 @@ function json_out(int $code, array $body): never
 
 /* ------------------------------------------------------------------ chargement */
 
-foreach (['Db', 'Http', 'Freebox', 'DemoBox', 'Dns', 'Kids', 'Network', 'Detect', 'Schedules', 'Collector', 'News', 'Notify', 'Auth', 'Perf', 'Tv'] as $part) {
+foreach (['Db', 'Http', 'Freebox', 'DemoBox', 'Dns', 'Kids', 'Network', 'Detect', 'Pcs', 'Schedules', 'Collector', 'News', 'Notify', 'Auth', 'Perf', 'Tv'] as $part) {
     require_once __DIR__ . '/' . $part . '.php';
 }
 
