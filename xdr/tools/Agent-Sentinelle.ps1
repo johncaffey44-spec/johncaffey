@@ -284,6 +284,12 @@ function Read-Partie([string]$Nom, [scriptblock]$Lecture) {
     try { [void](& $Lecture) } catch { $NonLus.Add($Nom + ' : ' + ([string]$_.Exception.Message).Trim()) }
 }
 
+# Un antivirus d'un autre éditeur est déclaré actif : celui de Microsoft est alors arrêté, c'est normal
+function Test-AutreAntivirus {
+    try { $declares = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct) } catch { return $false }
+    return @($declares | Where-Object { ([int64]$_.productState -band 0xF000) -eq 0x1000 -and ([int64]$_.productState -band 0xF00) -ne 0x100 }).Count -gt 0
+}
+
 # Date du dernier correctif cumulatif installé. Windows en garde la liste (des milliers de clés) : relue une fois par jour.
 function Get-DateCorrectif($Memoire, [string]$Version) {
     if ($Memoire.correctif.version -eq $Version -and (Get-Unix) - $Memoire.correctif.lu -lt 86400) { return $Memoire.correctif.date }
@@ -338,6 +344,14 @@ function Get-Etat($Memoire) {
         $etat.net = @(@($cartes | Where-Object { $_.ip -ne '' }) + @($cartes | Where-Object { $_.ip -eq '' }) | Select-Object -First 12)
     }
 
+    # Microsoft Defender redémarre pendant ses propres mises à jour : une réponse anormale n'est retenue que si elle dure
+    for ($essai = 1; ; $essai++) {
+        $d = $null
+        $echec = $null
+        try { $d = Get-CimInstance -Namespace $defender -ClassName MSFT_MpComputerStatus } catch { $echec = $_ }
+        if ($essai -ge 4 -or ($null -eq $echec -and ($null -eq $d -or [bool]$d.RealTimeProtectionEnabled)) -or (Test-AutreAntivirus)) { break }
+        Start-Sleep -Seconds 15
+    }
     # Centre de sécurité de Windows : tous les antivirus et pare-feu déclarés (Windows Server n'en a pas)
     if ($null -eq $etat.os -or -not $etat.os.server) {
         foreach ($liste in @(@('av', 'AntiVirusProduct', 'antivirus déclarés'), @('fwp', 'FirewallProduct', 'pare-feu déclarés'))) {
@@ -347,7 +361,7 @@ function Get-Etat($Memoire) {
         }
     }
     Read-Partie 'Microsoft Defender' {
-        $d = Get-CimInstance -Namespace $defender -ClassName MSFT_MpComputerStatus
+        if ($null -ne $echec) { throw $echec }
         if ($null -ne $d) {
             $analyses = @(@($d.QuickScanEndTime, $d.FullScanEndTime) | ForEach-Object { ConvertTo-Unix $_ } | Where-Object { $null -ne $_ } | Sort-Object -Descending)
             $etat.def = [ordered]@{
@@ -529,7 +543,7 @@ function Write-Lisible($Reglages, $Memoire, [string]$Resultat) {
             'name, net : nom et cartes réseau. up : secondes depuis le démarrage. os : version de Windows.',
             'av, fwp : antivirus et pare-feu déclarés à Windows. def : Microsoft Defender. threats : menaces trouvées.',
             'excl : exclusions ajoutées à l''antivirus depuis une semaine. fw : pare-feu. wu : mises à jour.',
-            'sys : réglages de sécurité et disque. Dates : secondes depuis le 01/01/1970. null : non lu.', '')
+            'sys : réglages de sécurité et disque. Dates : secondes depuis le 01/01/1970. null : sans objet, ou non lu.', '')
     }
     if ($NonLus.Count -gt 0) { $apres += @('', 'CE QUE WINDOWS N''A PAS LAISSÉ LIRE', '') + @($NonLus | ForEach-Object { '- ' + $_ }) + @('') }
     $apres += @('', 'DERNIERS ESSAIS', '') + @($Memoire.resultats)

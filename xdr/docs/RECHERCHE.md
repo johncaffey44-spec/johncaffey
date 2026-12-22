@@ -74,3 +74,13 @@ La documentation officielle (`dev.freebox.fr/sdk/os`) était indisponible pendan
   [Cabinet ACI – violation du secret des correspondances](https://www.cabinetaci.com/violation-du-secret-des-correspondances/) · [Selectra – lire les SMS de son conjoint](https://selectra.info/telecom/actualites/marche/lire-sms-conjoint-cachette-amende-60000-euros)
 - **Contrôle parental** : la CNIL demande de la transparence envers l'enfant, se méfie des fonctions très intrusives et recommande les outils qui fonctionnent en local.
   [CNIL – Recommandation 5](https://www.cnil.fr/fr/recommandation-5-promouvoir-des-outils-de-controle-parental-respectueux-de-la-vie-privee-et-de) · [CNIL – avis sur les décrets « contrôle parental »](https://www.cnil.fr/fr/la-cnil-rend-son-avis-sur-les-decrets-relatifs-au-controle-parental)
+
+## 8. Agent des PC Windows : sources techniques
+
+- **Versions de Windows encore corrigées** : les dates de fin sont dans `app/Pcs.php` (lues le 22 décembre 2026) et sont à relire à chaque nouvelle version de Windows.
+  [Versions prises en charge](https://learn.microsoft.com/en-us/windows/release-health/supported-versions-windows-client) · [Historique de Windows 11](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [Fin de Windows 10](https://support.microsoft.com/en-us/windows/deployment/updates-lifecycle/windows-10-support-has-ended-on-october-14-2025) · [Correctifs prolongés de Windows 10 (ESU)](https://www.microsoft.com/en-us/windows/extended-security-updates?r=1)
+- **Microsoft Defender** : numéros des événements qui réveillent l'agent (menace, protection coupée ou remise, réglage changé), et sens des états d'une menace (mise en quarantaine, autorisée, échec du nettoyage…).
+  [Événements de Defender](https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-microsoft-defender-antivirus) · [MSFT_MpThreatDetection](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/defender/msft-mpthreatdetection)
+- **Chemins indiqués dans les corrections** : libellés français de « Sécurité Windows ».
+  [Protection contre les virus et menaces](https://support.microsoft.com/fr-fr/windows/security/threat-malware-protection/virus-and-threat-protection-in-the-windows-security-app)
+- **Ce qu'un compte limité peut lire** : établi par des essais sur Windows 11 et Windows Server 2025. Le compte « Service local » lit tout ce que l'agent envoie, mais Windows lui refuse la recherche et l'historique des mises à jour.

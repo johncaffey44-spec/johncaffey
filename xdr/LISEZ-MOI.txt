@@ -1,9 +1,11 @@
-﻿SENTINELLE XDR 1.3.0 - Version ZIP : installation du SERVEUR
+﻿SENTINELLE XDR 1.4.0 - Version ZIP : installation du SERVEUR
 =====================================================================
 
 PLUS SIMPLE : LE FICHIER .EXE
-   Sentinelle-XDR-Setup-1.3.0.exe fait la même chose avec un assistant, et
-   sert aussi pour les autres PC de la maison (un raccourci vers la console).
+   Sentinelle-XDR-Setup-1.4.0.exe fait la même chose avec un assistant, et
+   sert aussi pour les autres PC de la maison : un raccourci vers la console
+   et, si vous le voulez, un agent qui suit leur antivirus, leur pare-feu et
+   leurs mises à jour.
    Cette version ZIP permet en plus de choisir les dossiers.
 
 AVANT DE COMMENCER
@@ -60,9 +62,18 @@ AVANT DE COMMENCER
    Rien à installer : le navigateur suffit. Sur un PC, le fichier .exe ajoute
    un raccourci (choisissez « Poste de consultation »).
 
+7. SUIVRE L'ÉTAT DES PC WINDOWS (FACULTATIF)
+   L'agent envoie à la console l'état de l'antivirus, du pare-feu et des mises à
+   jour. Lecture seule : ni fichiers, ni messages, ni navigation, aucun ordre.
+   - Autres PC : case « Envoyer l'état de ce PC à la console » du fichier .exe.
+   - CE PC, installé par le ZIP : PowerShell administrateur, dans ce dossier :
+     powershell -NoProfile -ExecutionPolicy Bypass -File tools\Agent-Sentinelle.ps1 -Installer -Serveur http://localhost/xdr/
+   Puis, dans la console : Mes PC > comparez le code > Accepter.
+
 MISE À JOUR
    Relancez INSTALLER.cmd depuis la nouvelle version : il ne refait que ce qui
-   manque, sans toucher à vos données.
+   manque, sans toucher à vos données. Relancez ensuite le fichier .exe sur les
+   PC équipés de l'agent.
 
 OPTIONS (invite de commandes administrateur, dans ce dossier)
    powershell -NoProfile -ExecutionPolicy Bypass -File tools\Installer-XDR.ps1 -Simulation

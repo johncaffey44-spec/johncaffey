@@ -89,6 +89,8 @@ $iisAuDepart = $null -ne (Get-Service W3SVC -ErrorAction SilentlyContinue)
 $cleVisualC = 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64'
 Write-Host ('  IIS présent : ' + $iisAuDepart + ', C:\PHP présent : ' + (Test-Path 'C:\PHP') + ', Visual C++ : ' + (Get-ItemProperty $cleVisualC -ErrorAction SilentlyContinue).Version)
 Write-Host ('  Port 80 : ' + (@(Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue).Count) + ' programme(s) à l''écoute')
+# antivirus actif, comme sur tous les PC ; les machines de GitHub l'ont coupé
+try { Set-MpPreference -DisableRealtimeMonitoring $false } catch { Write-Host ('  antivirus : ' + $_.Exception.Message) }
 # comme sur un PC neuf : l'installateur doit télécharger Visual C++, vérifier sa signature et l'installer
 Remove-Item $cleVisualC -ErrorAction SilentlyContinue
 
@@ -329,6 +331,11 @@ Verifier-Depuis 'lire' 'C:\Données d''essai\temoin.txt' 'possible' # le chemin 
 Verifier-Depuis 'lire' ($dossierDonnees + '\xdr.sqlite') 'refuse'
 [void](Natif 'icacls.exe' @('C:\inetpub\wwwroot\xdr', '/grant', 'IIS AppPool\SentinelleXDR:(OI)(CI)M')) # droits élargis à la main lors d'un dépannage
 
+# PHP réglé à la main, sans openssl : la 1.2.2 s'en passait, l'agent en a besoin
+$iniManuel = [System.IO.File]::ReadAllText('C:\PHP\php.ini') -replace '(?m)^extension=openssl', ';extension=openssl'
+[System.IO.File]::WriteAllText('C:\PHP\php.ini', $iniManuel)
+Verifier 'openssl désactivé dans php.ini pour cet essai' ($iniManuel -match '(?m)^;extension=openssl')
+
 Titre 'Mise à jour de cette ancienne version, à l''écran'
 Open-Assistant $setup
 [void](Wait-Texte '^Installer Sentinelle XDR$'); [void](Push-Bouton '^Suivant')
@@ -336,6 +343,9 @@ Verifier 'reconnue comme serveur' ($null -ne (Wait-Texte '^Ce PC est déjà le s
 [void](Installer-Ecran '14-mise-a-jour' $false)
 Controler-Serveur $false
 Controler-SansAgent 'quand la case est décochée'
+$copies = @(Get-ChildItem 'C:\PHP\php.ini.avant-sentinelle-*' | Where-Object { [System.IO.File]::ReadAllText($_.FullName) -eq $iniManuel })
+$iniApres = [System.IO.File]::ReadAllText('C:\PHP\php.ini')
+Verifier 'openssl activé dans php.ini, le reste inchangé, après une copie' (($iniApres -replace '(?m)^extension=openssl', ';extension=openssl') -eq $iniManuel -and $iniApres -ne $iniManuel -and $copies.Count -eq 1) $copies.Count
 $r = Demander ($base + 'api.php?action=login') $motDePasse
 Verifier 'le mot de passe choisi dans la 1.2.2 est accepté' ($r.Code -eq 200) ([string]$r.Code + ' ' + $r.Texte)
 Controler-Autres 'après la mise à jour'

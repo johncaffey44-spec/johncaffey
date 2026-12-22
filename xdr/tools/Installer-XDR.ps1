@@ -559,6 +559,10 @@ function Remove-Sentinelle([string]$IdApp, $Application, $Pool) {
         if (Get-NetFirewallRule -DisplayName $nomRegleHttp -ErrorAction SilentlyContinue) {
             Write-Info ('Règle de pare-feu « ' + $nomRegleHttp + ' » conservée : vos autres applications web peuvent en dépendre.')
         }
+        $agent = Join-Path $env:ProgramFiles 'Sentinelle XDR\agent\Agent-Sentinelle.ps1'
+        if (Test-Path -LiteralPath $agent) {
+            Write-Attention ('L''agent qui envoie l''état de ce PC est encore installé. Pour le retirer aussi : powershell -NoProfile -ExecutionPolicy Bypass -File "' + $agent + '" -Desinstaller')
+        }
         Write-Ligne ''
         Write-Ligne ('  Vos données sont toujours dans ' + $dataDir + ' : supprimez-les vous-même, seulement si vous n''en avez plus besoin.') -ForegroundColor White
     } elseif (-not $Simulation) {

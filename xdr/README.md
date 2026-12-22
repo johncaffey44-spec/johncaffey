@@ -14,6 +14,7 @@ Tableau de bord **local** pour surveiller et protéger le réseau d'une **Freebo
 |---|---|
 | **Tableau de bord** | Score de sécurité (A à E), débits Internet en direct, alertes récentes, tous les appareils avec leur icône, leur IP, leur connexion (Wi-Fi 2,4/5/6 GHz et signal, ou prise Ethernet), leurs débits et « ce qu'ils font en ce moment » (services détectés par DNS). |
 | **Appareils** | Recherche et filtres (en ligne, Wi-Fi, Ethernet, nouveaux, coupés). Fiche complète par appareil : adresses, fabricant, profil, historique de trafic sur 6 h, journal, domaines consultés. **Actions** : couper Internet (30 min, 1 h, 2 h, 8 h ou jusqu'à nouvel ordre), rétablir, **isoler**, réveiller (Wake-on-LAN), renommer, marquer comme connu ou inconnu. |
+| **Mes PC** | Pour chaque PC Windows équipé de l'agent : **antivirus, pare-feu, mises à jour, réglages de sécurité**, menaces trouvées par l'antivirus, version de Windows et date de ses derniers correctifs. Chaque problème est expliqué, avec le chemin exact pour le corriger. Un PC n'est suivi qu'après **votre accord**, code à l'appui. |
 | **Enfants** | Pour chaque enfant (ses appareils regroupés) : **temps passé par application ou site**, **heures d'activité** (la nuit en évidence), détail jour par jour, dernières activités, alertes (activité la nuit, **contournement du filtrage** par VPN, DNS chiffré ou relais privé iCloud, site adulte bloqué). **Protections** par enfant : filtre adulte, recherche sécurisée et mode restreint YouTube, **applications bloquées** (TikTok, Snapchat, Fortnite…). Rapport de la semaine sur le téléphone. |
 | **Trafic** | Historique sur 1 h, 24 h ou 7 jours (statistiques de la box), appareils les plus actifs, vue en tableau. |
 | **Performances** | **Ce qui freine chaque appareil**, classé par impact, avec la correction : câble limité à 100 Mb/s, signal Wi-Fi faible, appareil resté en 2,4 GHz, canal encombré par les voisins, ligne saturée, fibre hors tolérance, box trop chaude. **Tests de débit** : « cet appareil » (téléphone, tablette ou PC que vous tenez, jusqu'au serveur) et « la fibre » (depuis le serveur). Disponibilité de la connexion et coupures relevées. **Rien n'est bridé** : aucun appareil n'est ralenti pour en accélérer un autre. |
@@ -29,11 +30,14 @@ Tableau de bord **local** pour surveiller et protéger le réseau d'une **Freebo
 
 **Détections incluses** : pare-feu IPv6 coupé · DMZ · UPnP et ports ouverts par UPnP · redirections dangereuses (RDP, SMB, Telnet, VNC, bases de données…) · administration de la box ouverte sur Internet · FTP distant ou anonyme · partage de la box sans mot de passe · Wi-Fi WEP/TKIP · WPS · **nouvel appareil** · **adresse IP revendiquée par deux appareils** (usurpation ARP) · **envoi massif inhabituel** (fuite de données ou botnet) · domaine malveillant · minage de cryptomonnaie · rafales de domaines inexistants (logiciel malveillant qui génère des adresses, DGA) · console Sentinelle en HTTP · surveillance continue arrêtée · tentatives répétées de connexion.
 
+**Sur les PC équipés de l'agent** : antivirus absent, coupé ou périmé · menace trouvée, autorisée ou non éliminée · **exclusion ajoutée à l'antivirus** · pare-feu coupé ou ouvert à toutes les connexions · correctifs en retard · Windows qui n'est plus corrigé, ou bientôt · mises à jour désactivées ou suspendues · redémarrage en attente · contrôle de compte d'utilisateur (UAC) coupé · bureau à distance mal protégé · SMBv1 · disque plein · horloge décalée · agent retiré ou muet.
+
 ---
 
 ## Ce que Sentinelle ne fait pas (à lire)
 
-- **Ce n'est pas un XDR d'entreprise.** Un vrai XDR (CrowdStrike, SentinelOne, Microsoft Defender XDR…) installe un agent sur chaque ordinateur et voit les processus, les fichiers, les comptes. Sentinelle observe le **réseau** à travers la Freebox (et le DNS, si vous ajoutez AdGuard Home). C'est une console de détection et de réponse **réseau** pour la maison. Pour l'équivalent libre d'un XDR avec agents, regardez **Wazuh**.
+- **Ce n'est pas un XDR d'entreprise.** Un vrai XDR (CrowdStrike, SentinelOne, Microsoft Defender XDR…) voit les processus, les fichiers et les comptes de chaque ordinateur, et agit à distance dessus. Sentinelle observe le **réseau** à travers la Freebox (et le DNS, si vous ajoutez AdGuard Home) et, là où vous installez son agent, l'**état de la protection** des PC, rien de plus. Pour l'équivalent libre d'un XDR complet, regardez **Wazuh**.
+- **L'agent ne protège pas un PC, il dit si le PC est protégé.** Il ne remplace ni Microsoft Defender ni Family Link, et n'existe que pour Windows 10 et 11 (ni téléphone, ni tablette, ni Mac, ni console).
 - **Sentinelle ne voit pas le contenu** de la navigation (HTTPS). Avec AdGuard Home, elle voit les **noms de domaine** demandés. Un appareil qui utilise un DNS chiffré (DoH), un VPN ou le relais privé iCloud échappe à cette vue.
 - **Couper Internet ≠ isoler du réseau local.** La Freebox coupe l'accès Internet d'un profil, mais l'appareil continue de parler aux autres appareils de la maison. Pour le Wi-Fi, Sentinelle ajoute un refus par adresse MAC, ce qui le sort du réseau. Pour un appareil **filaire**, il faut **débrancher le câble**, car la Freebox ne sait pas séparer un appareil filaire du reste du réseau (pas de VLAN).
 - **Les horaires dépendent du PC serveur** au moment de la coupure : s'il est éteint à 21 h 30, la coupure n'a pas lieu. La fin de coupure, elle, est gérée par la box elle-même. Pour une garantie totale, doublez avec la planification de Freebox OS.
@@ -49,34 +53,36 @@ Tableau de bord **local** pour surveiller et protéger le réseau d'une **Freebo
 
 ![L'installateur : rôle du PC, puis liste des changements](docs/captures/installateur.png)
 
-`Sentinelle-XDR-Setup-1.3.0.exe` demande d'abord le rôle du PC :
+`Sentinelle-XDR-Setup-1.4.0.exe` demande d'abord le rôle du PC :
 
 | Rôle | Sur quels PC | Ce qu'il installe |
 |---|---|---|
 | **Serveur** | **un seul**, qui reste allumé, relié à la Freebox de préférence **en Ethernet** | la console, sa base de données et l'analyse du réseau chaque minute. Ajoute IIS et PHP 8.5 s'ils manquent |
-| **Poste de consultation** | tous les autres | un raccourci « Sentinelle XDR » qui ouvre la console du serveur dans sa propre fenêtre (Edge ou Chrome). Rien ne tourne en arrière-plan |
+| **Poste de consultation** | tous les autres | un raccourci « Sentinelle XDR » qui ouvre la console du serveur dans sa propre fenêtre (Edge ou Chrome) |
+
+Dans les deux cas, la case **« Envoyer l'état de ce PC à la console »** ajoute l'**agent**, qui suit l'antivirus, le pare-feu et les mises à jour de ce PC : voir « Suivre l'état des PC Windows ». Décochée, rien ne tourne en arrière-plan sur un poste de consultation.
 
 > **Pourquoi un seul serveur ?** Deux serveurs interrogeraient la box en double, appliqueraient les horaires de coupure deux fois, enverraient chaque alerte en double et tiendraient deux bases différentes. L'assistant prévient s'il trouve déjà un serveur sur le réseau.
 
 1. **Sur le PC serveur**, lancez le fichier et choisissez **Serveur**. L'assistant analyse le PC **sans rien modifier**, montre la liste des changements, puis attend que vous cliquiez sur *Installer*. S'il manque IIS ou PHP, comptez quelques minutes.
 2. À la fin, il ouvre Sentinelle : choisissez le mot de passe (10 caractères minimum). Pour la sécurité, cette étape n'est possible que **sur le serveur lui-même**.
 3. Explorez la démonstration, puis passez à « Associer la Freebox » ci-dessous.
-4. **Sur les autres PC**, lancez le même fichier, choisissez **Poste de consultation** et indiquez l'adresse affichée à la fin de l'étape 1 (`http://ADRESSE-DU-PC/xdr/`). Le bouton *Tester* vérifie que le serveur répond.
+4. **Sur les autres PC**, lancez le même fichier, choisissez **Poste de consultation** et indiquez l'adresse affichée à la fin de l'étape 1 (`http://ADRESSE-DU-PC/xdr/`). Le bouton *Tester* vérifie que le serveur répond. Avec l'agent, la dernière page affiche le **code** de ce PC, à comparer dans la console.
 5. **Sur un téléphone ou une tablette**, rien à installer : ouvrez cette adresse dans le navigateur.
 
-Relancer le fichier sur le serveur le **met à jour**, sans toucher aux données. La désinstallation se fait dans *Paramètres › Applications › Applications installées* ; elle conserve `C:\SentinelleDonnees`, IIS, PHP et AdGuard Home.
+Relancer le fichier sur le serveur le **met à jour**, sans toucher aux données (puis relancez-le sur les PC équipés de l'agent). La désinstallation se fait dans *Paramètres › Applications › Applications installées* ; elle conserve `C:\SentinelleDonnees`, IIS, PHP et AdGuard Home.
 
 **« Windows a protégé votre ordinateur »** : ce fichier n'est pas signé (un certificat de signature est payant), Windows prévient donc que l'éditeur est inconnu. *Informations complémentaires* › *Exécuter quand même*. Si le navigateur retient le téléchargement pour la même raison, choisissez de le conserver dans la liste des téléchargements.
 
 Si le **contrôle intelligent des applications** est activé sur un PC (Sécurité Windows › Contrôle des applications et du navigateur), il bloque les programmes inconnus et non signés, [sans exception possible](https://support.microsoft.com/fr-fr/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions) :
 
-- **poste de consultation** : laissez-le activé. Ouvrez l'adresse du serveur dans Edge, puis **⋯** › *Autres outils* › *Applications* › *Installer ce site en tant qu'application* : le résultat est le même ;
+- **poste de consultation** : laissez-le activé. Ouvrez l'adresse du serveur dans Edge, puis **⋯** › *Autres outils* › *Applications* › *Installer ce site en tant qu'application* : le résultat est le même, mais sans l'agent : Windows bride les scripts non signés ;
 - **serveur** : il faut le désactiver. Un Windows à jour permet de le réactiver ensuite, mais il pourrait alors bloquer PHP ou l'analyse programmée.
 
 **Installation silencieuse** (invite de commandes administrateur) :
 
 ```bash
-Sentinelle-XDR-Setup-1.3.0.exe /S /MODE=poste /SERVEUR=http://ADRESSE-DU-PC/xdr/
+Sentinelle-XDR-Setup-1.4.0.exe /S /MODE=poste /SERVEUR=http://ADRESSE-DU-PC/xdr/
 ```
 
 | Option | Effet |
@@ -84,11 +90,12 @@ Sentinelle-XDR-Setup-1.3.0.exe /S /MODE=poste /SERVEUR=http://ADRESSE-DU-PC/xdr/
 | `/S` | sans fenêtre. Seule, elle met à jour une installation existante, en gardant son rôle |
 | `/MODE=serveur` ou `/MODE=poste` | rôle du PC |
 | `/SERVEUR=http://…/xdr/` | adresse du serveur (poste) |
+| `/AGENT=1` ou `/AGENT=0` | ajoute l'agent, ou le retire. Sans cette option, une installation silencieuse ne l'ajoute jamais, et une mise à jour garde le choix déjà fait |
 | `/BUREAU=0` | pas de raccourci sur le Bureau |
 | `/PAREFEU=0` | ne touche ni au pare-feu ni au profil réseau (serveur) |
 | `/ADGUARD=1` | installe aussi AdGuard Home (serveur) |
 
-Code de sortie : 0 réussi, 1 échec (journal dans `C:\Program Files\Sentinelle XDR\journaux`), 2 options incorrectes, 3 refusé (Windows trop ancien, ou installation déjà ouverte).
+Code de sortie : 0 réussi, 1 échec (journal dans `C:\Program Files\Sentinelle XDR\journaux`), 2 options incorrectes, 3 refusé (Windows trop ancien, ou installation déjà ouverte), 4 tout est installé sauf l'agent (le plus souvent : serveur éteint, ou pas encore en 1.4.0).
 
 ### La version ZIP, pour choisir les dossiers
 
@@ -105,7 +112,7 @@ Elle installe le même serveur, avec le même script, mais permet de changer les
 |---|---|
 | Prérequis | seulement ce qui manque, jamais à la place d'un IIS ou d'un PHP existant : IIS avec FastCGI et filtrage des demandes, Visual C++ 2015-2022 x64 (**signature de Microsoft vérifiée**), PHP 8.5 officiel dans `C:\PHP` (**empreinte SHA-256 vérifiée**), réservé en écriture aux administrateurs. Tout est téléchargé et contrôlé **avant** de modifier Windows |
 | Vérifications | IIS avec CGI/FastCGI, site « Default Web Site », PHP 8.1 ou plus et ses dépendances (Visual C++), branchement des `.php` sur PHP, `php.ini` (y compris le chemin entre guillemets que renvoie PHP 8.5) |
-| `php.ini` | seulement si besoin, **après une copie** (`php.ini.avant-sentinelle-…`) : extensions `pdo_sqlite`, `curl`, `mbstring` ; PHP 8.5 : ligne `zend_extension=opcache` mise en commentaire et `register_argc_argv = Off` ; `open_basedir` complétée si vous l'utilisez. Votre fichier n'est pas réécrit : seules ces lignes changent |
+| `php.ini` | seulement si besoin, **après une copie** (`php.ini.avant-sentinelle-…`) : extensions `pdo_sqlite`, `curl`, `openssl`, `mbstring` ; PHP 8.5 : ligne `zend_extension=opcache` mise en commentaire et `register_argc_argv = Off` ; `open_basedir` complétée si vous l'utilisez. Votre fichier n'est pas réécrit : seules ces lignes changent |
 | Application IIS | `/xdr` devient une **application à part**, dans son propre pool **« SentinelleXDR »**. Les visiteurs anonymes tournent sous l'identité de ce pool (avec `fastcgi.impersonate = 1`, PHP écrirait sinon sous `IUSR`). Si le dossier du site est ouvert en écriture à toutes les applications, celui de Sentinelle leur est refermé |
 | Données | **`C:\SentinelleDonnees`, hors du site**, accessible au **seul pool de Sentinelle**, au système et aux administrateurs : aucune autre application du serveur ne peut lire la clé d'accès à votre Freebox. Une installation précédente (dossier `data` dans le site) y est déplacée |
 | Copie | fichiers de l'application dans `C:\inetpub\wwwroot\xdr` ; jamais `config\config.php` ni les données. Seul le pool de Sentinelle est arrêté pendant la copie : vos autres applications continuent |
@@ -139,7 +146,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\Installer-XDR.ps1 -Sim
 
 Invite de commandes **administrateur** :
 
-1. **php.ini** (`C:\PHP\php.ini`) : retirez le `;` devant `extension=curl`, `extension=pdo_sqlite` et `extension=mbstring`. En PHP 8.5, mettez un `;` devant une éventuelle ligne `zend_extension=opcache`. Si `open_basedir` est renseignée, ajoutez-y `;C:\SentinelleDonnees`.
+1. **php.ini** (`C:\PHP\php.ini`) : retirez le `;` devant `extension=curl`, `extension=openssl`, `extension=pdo_sqlite` et `extension=mbstring`. En PHP 8.5, mettez un `;` devant une éventuelle ligne `zend_extension=opcache`. Si `open_basedir` est renseignée, ajoutez-y `;C:\SentinelleDonnees`.
 2. Copiez le dossier dans `C:\inetpub\wwwroot\xdr` (sans `INSTALLER.cmd`, `docs` ni les fichiers `.md`).
 3. Pool, application et identité (mêmes commandes que pour Missions) :
 
@@ -202,7 +209,27 @@ Les codes `S-1-…` sont les mêmes dans toutes les langues de Windows : `S-1-5-
 
 ### HTTPS pour la console (recommandé)
 
-Sans HTTPS, le mot de passe Sentinelle circule en clair sur votre réseau. Dans le Gestionnaire IIS : serveur › **Certificats de serveur** › *Créer un certificat auto-signé*. Puis site › **Liaisons** › Ajouter › type `https`, port 443, ce certificat. Le navigateur affichera un avertissement la première fois (certificat non reconnu) : c'est normal sur un réseau privé. Gardez la liaison `http` sur 127.0.0.1 pour la tâche planifiée, ou adaptez sa commande.
+Sans HTTPS, le mot de passe de Sentinelle circule en clair sur votre réseau, et les rapports des PC suivis aussi.
+
+1. **Sur le serveur**, dans un PowerShell **administrateur**, créez un certificat valable pour le nom **et** l'adresse de ce PC (celui que propose le Gestionnaire IIS ne vaut que pour le nom) :
+
+```powershell
+$ip = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).IPv4Address[0].IPAddress
+$c = New-SelfSignedCertificate -FriendlyName "Sentinelle XDR" -Subject "CN=$env:COMPUTERNAME" -TextExtension "2.5.29.17={text}DNS=$env:COMPUTERNAME&DNS=localhost&IPAddress=$ip" -CertStoreLocation Cert:\LocalMachine\My -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddDays(820)
+Export-Certificate -Cert $c -FilePath C:\Sentinelle.cer
+Import-Certificate -FilePath C:\Sentinelle.cer -CertStoreLocation Cert:\LocalMachine\Root
+```
+
+2. Gestionnaire IIS › votre site › **Liaisons** › Ajouter › type `https`, port 443, certificat « Sentinelle XDR ». Gardez la liaison `http` : l'analyse programmée s'en sert.
+3. **Sur chaque autre PC**, copiez `C:\Sentinelle.cer` (il ne contient aucun secret), puis, dans un terminal **administrateur** ouvert dans son dossier :
+
+```bash
+certutil -addstore Root Sentinelle.cer
+```
+
+4. Relancez le `.exe` sur ces PC avec l'adresse `https://ADRESSE-DU-PC/xdr/` : le raccourci et l'agent passent en HTTPS.
+
+Sans l'étape 3, le navigateur affiche un avertissement et l'agent refuse d'envoyer l'état du PC : c'est voulu. Sur un téléphone, l'avertissement reste, mais l'échange est chiffré. Refaites ces étapes si l'adresse du serveur change, ou au bout de deux ans, quand le certificat expire.
 
 ---
 
@@ -227,6 +254,47 @@ Par défaut, Sentinelle parle à la box en **HTTPS** (`https://mafreebox.freebox
 ### Créer les profils (pour couper Internet)
 
 La Freebox coupe Internet **par profil**. Créez vos profils dans Freebox OS (Contrôle parental › Profils) et rangez-y les appareils de chacun. Si vous coupez un appareil qui n'a pas de profil, ou qui partage un profil, Sentinelle propose de lui créer un **profil dédié** sur la box.
+
+---
+
+## Suivre l'état des PC Windows
+
+![Page Mes PC](docs/captures/mes-pc.jpg)
+
+Une box ne sait pas si l'antivirus d'un PC est coupé. L'**agent** de Sentinelle le lit sur place et l'envoie à la console.
+
+1. **Le serveur d'abord** : lancez `Sentinelle-XDR-Setup-1.4.0.exe` sur le PC serveur. Une console plus ancienne ne sait pas recevoir l'état des PC.
+2. **Sur chaque PC**, lancez le même fichier et laissez cochée la case « Envoyer l'état de ce PC à la console ». La dernière page affiche un code, par exemple `K7PD-3MQX`.
+3. **Dans la console** : **Mes PC** › comparez le code › **Accepter**. Un code différent ? Ce n'est pas votre PC : *Refuser*.
+4. **Prévenez les personnes qui se servent du PC.** Elles peuvent tout vérifier : menu Démarrer › **« État envoyé à Sentinelle »** montre mot pour mot le dernier envoi.
+
+| | |
+|---|---|
+| **Quand** | tous les quarts d'heure, et environ une minute après un changement de l'antivirus ou du pare-feu |
+| **Ce qui part** | nom du PC, cartes réseau, version de Windows, antivirus et pare-feu, **nom** des menaces trouvées, dates des mises à jour, quelques réglages de sécurité, espace libre |
+| **Ce qui ne part jamais** | nom d'utilisateur, fichiers ni leurs noms, programmes utilisés, sites visités, messages, dossiers exclus de l'antivirus (seulement leur nombre) |
+| **Depuis où** | seulement la maison. Ailleurs, l'agent ne reconnaît ni la console ni la box (adresses MAC), et n'envoie rien |
+
+**Pourquoi il ne donne pas de prise sur vos PC**
+- Il **n'obéit à aucun ordre** : de la réponse de la console, il ne retient que « reçu », « en attente » ou « refusé ». Une console piratée ne pourrait rien lancer sur vos PC.
+- Il tourne avec le compte Windows « Service local », qui n'est pas administrateur et ne peut pas modifier le programme de l'agent.
+- Chaque envoi est **signé** par une clé créée sur le PC, que Windows refuse d'exporter. Un autre appareil du réseau ne peut ni se faire passer pour ce PC, ni renvoyer un ancien message.
+
+**Ses limites**
+- Quelqu'un qui a les droits d'administrateur sur un PC peut retirer l'agent, ou le faire mentir. La console signale un retrait, et un agent muet alors que le PC est utilisé ; elle ne peut pas démasquer un mensonge bien fait.
+- Il ne donne pas la **liste** des mises à jour en attente : Windows la réserve aux administrateurs. La console se fie à la date du dernier correctif installé.
+- Sans HTTPS sur la console (voir « HTTPS pour la console »), un appareil de votre réseau pourrait lire ces rapports au passage, mais pas les modifier.
+- Il ne se met pas à jour tout seul : la console prévient quand une version plus récente existe, et il suffit de relancer le `.exe` sur le PC. Aucun nouvel accord n'est demandé.
+
+**Le retirer** : Applications installées › Sentinelle XDR › *Désinstaller* (tout), ou relancez le `.exe` et décochez la case (l'agent seul).
+
+**Sans le `.exe`**, dans un PowerShell **administrateur**, depuis le dossier `xdr` du ZIP décompressé :
+
+```bash
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\Agent-Sentinelle.ps1 -Installer -Serveur http://ADRESSE-DU-PC/xdr/
+```
+
+Sur le serveur lui-même, l'adresse est `http://localhost/xdr/`. `-Desinstaller` le retire.
 
 ---
 
@@ -304,13 +372,14 @@ Sentinelle a les clés de votre réseau : elle est conçue comme une cible.
 - **Jeton anti-CSRF** sur chaque action, contrôle de l'origine de la requête.
 - **Politique de sécurité du contenu (CSP) stricte** : aucun script externe ni en ligne. Les noms d'appareils (qu'un appareil malveillant peut choisir, par exemple `<img onerror=…>`) et les articles RSS sont toujours insérés comme du texte.
 - Mot de passe redemandé pour les actions sensibles (redémarrage de la box, dissociation, double authentification).
+- **Agent des PC sans pouvoir** : lecture seule, compte limité, aucun ordre accepté ; rapports signés, contrôlés champ par champ, puis acceptés par vous (voir « Suivre l'état des PC Windows »).
 - **Journal d'audit** de chaque action et connexion. La clé Wi-Fi n'est jamais envoyée au navigateur.
 - **Données hors du site** (`C:\SentinelleDonnees`) et **pool IIS dédié** : seul le compte de Sentinelle peut lire la base et la clé d'accès à la Freebox, pas les autres applications du serveur (si elles ne peuvent pas modifier PHP : voir « Réserver le dossier de PHP aux administrateurs »). `app`, `config`, `tools`, `certs` et `docs` sont en plus masqués par le `web.config` (et le `.htaccess` sous Apache).
 - Sauvegardez `C:\SentinelleDonnees` : il contient la clé d'accès à votre Freebox (`freebox.json`). Traitez-le comme un trousseau de clés.
 
 ## Mise à jour de Sentinelle
 
-Sur le serveur, lancez le nouveau `Sentinelle-XDR-Setup-….exe` (ou l'`INSTALLER.cmd` du nouveau ZIP) : les fichiers sont remplacés ; les données (`C:\SentinelleDonnees`, ou le dossier que vous aviez choisi) et `config\config.php` sont conservés. Si vous aviez choisi un autre dossier pour le site, l'installation s'arrête et vous donne la commande à lancer avec le ZIP, au lieu d'installer une seconde Sentinelle à côté. Les postes de consultation n'ont rien à mettre à jour : ils ouvrent la console du serveur.
+Sur le serveur, lancez le nouveau `Sentinelle-XDR-Setup-….exe` (ou l'`INSTALLER.cmd` du nouveau ZIP) : les fichiers sont remplacés ; les données (`C:\SentinelleDonnees`, ou le dossier que vous aviez choisi) et `config\config.php` sont conservés. Si vous aviez choisi un autre dossier pour le site, l'installation s'arrête et vous donne la commande à lancer avec le ZIP, au lieu d'installer une seconde Sentinelle à côté. Ensuite, relancez le `.exe` sur les PC équipés de l'agent. Un poste sans agent n'a rien à mettre à jour : il ouvre la console du serveur.
 
 ## Dépannage
 
@@ -321,6 +390,10 @@ Commencez par le message affiché et par le journal (menu Démarrer › Sentinel
 | Le .exe ne s'ouvre pas, « Windows a protégé votre ordinateur » | Fichier non signé : *Informations complémentaires* › *Exécuter quand même*. Bloqué sans ce choix : contrôle intelligent des applications (voir « Installation »). |
 | « PowerShell s'est arrêté sans résultat » pendant l'analyse | Une règle de sécurité du PC ou un antivirus bloque les scripts. Le ZIP et `INSTALLER.cmd` montrent le message exact. |
 | Le raccourci d'un poste affiche « Ce site est inaccessible » | PC serveur éteint ou en veille, ou adresse changée (bail DHCP statique). Relancez le .exe sur le poste pour corriger l'adresse. |
+| « L'agent n'a pas pu être installé » | Le message dit pourquoi : serveur éteint, serveur pas encore en 1.4.0, VPN actif ou Wi-Fi invité sur ce PC, scripts bridés par le contrôle intelligent des applications. Corrigez, puis relancez le .exe. |
+| Un PC équipé de l'agent n'apparaît pas dans « Mes PC », ou reste muet | Sur ce PC : menu Démarrer › « État envoyé à Sentinelle ». Les derniers essais y sont écrits, avec la raison et la solution. |
+| « Rien n'est parti : ce PC n'est pas sur le réseau de la maison », alors qu'il y est | La box, un répéteur ou le PC serveur a été remplacé : relancez le .exe sur ce PC, il apprend le nouveau réseau. |
+| « Ce PC ne fait pas confiance au certificat https de la console » | Installez `Sentinelle.cer` sur ce PC : « HTTPS pour la console », étape 3. |
 | INSTALLER.cmd se ferme aussitôt, ou « l'exécution de scripts est désactivée » | ZIP non débloqué, ou stratégie imposée. Débloquez le ZIP puis ré-extrayez ; `Get-ExecutionPolicy -List` montre la stratégie imposée. |
 | Erreur **500.19** sur `/xdr/` | Un `web.config` est refusé : règle en double (déjà déclarée au niveau du serveur) ou section verrouillée. Le `web.config` de Sentinelle précède chaque règle d'un `<remove>` ; le message d'IIS nomme la ligne et le fichier en cause. |
 | Erreur **404.3**, ou le navigateur télécharge le `.php` | Le mappage `*.php` vers PHP manque : relancez l'installation, elle le remet. |
@@ -357,9 +430,11 @@ Paramètres › **Diagnostic** vérifie automatiquement PHP, les extensions, les
 - l'installation complète d'IIS, de Visual C++ et de PHP 8.5, puis la création du mot de passe et toutes les pages en démonstration **sous PHP 8.5** ;
 - la tâche planifiée, les droits NTFS, le pare-feu, les fichiers internes invisibles, AdGuard Home ;
 - la **mise à jour d'une version 1.2.2** installée par le ZIP, données rangées dans un autre dossier, à côté d'autres applications du même site IIS : données retrouvées, autres applications intactes ;
+- **l'agent** : accord donné ou refusé, console éteinte ou trop ancienne, PC sur un autre réseau, scripts bridés par Windows, pare-feu coupé puis remis, virus d'essai EICAR, exclusion ajoutée à l'antivirus, mise à jour sans nouvel accord, retrait annoncé à la console ;
+- les commandes HTTPS de ce guide, puis la console ouverte dans Edge sans avertissement ;
 - un `C:\PHP` créé à la main et un site ouvert en écriture à toutes les applications : l'avertissement, les commandes de ce guide, leur retour en arrière, et le refus fait ensuite à une autre application qui tente d'écrire.
 
-Limites : ces Windows sont en **anglais**, et il n'y a pas de Windows 11 sur processeur Intel ou AMD chez GitHub. Le script ne s'appuie sur aucun texte traduit (comptes, droits et fonctionnalités sont désignés par leur identifiant), mais les réglages particuliers de votre IIS et de votre `php.ini` n'ont pas pu être reproduits.
+Limites : ces Windows sont en **anglais**, et il n'y a pas de Windows 11 sur processeur Intel ou AMD chez GitHub. L'agent n'a été essayé ni sur Windows 10, ni à côté d'un antivirus d'un autre éditeur que Microsoft. Les scripts ne s'appuient sur aucun texte traduit (comptes, droits et fonctionnalités sont désignés par leur identifiant), mais les réglages particuliers de votre IIS et de votre `php.ini` n'ont pas pu être reproduits.
 
 Les sources sont dans [`docs/RECHERCHE.md`](docs/RECHERCHE.md).
 
@@ -375,13 +450,15 @@ xdr/
 ├─ assets/               app.js (interface), app.css (thème), favicon.svg
 ├─ app/                  moteur PHP : Freebox.php (API Freebox), DemoBox.php (box simulée), Kids.php (enfants),
 │                        Network.php (appareils, actions), Detect.php (détections, score), Perf.php (performances),
-│                        Tv.php (Player, chaînes, applications), Collector.php (collecte), Schedules.php,
+│                        Tv.php (Player, chaînes, applications), Pcs.php (état des PC), Collector.php (collecte), Schedules.php,
 │                        Dns.php (AdGuard Home), News.php (actualités), Notify.php, Auth.php, Db.php (SQLite), Http.php
 ├─ certs/freebox-ca.pem  autorités de certification Freebox (connexion HTTPS vérifiée)
 ├─ config/               config.sample.php (réglages de sécurité figés) ; installeur.php écrit par l'installeur
-├─ tools/                Installer-XDR.ps1, Installer-Prerequis.ps1 (IIS, Visual C++, PHP), setup.php, collect.php
+├─ tools/                Installer-XDR.ps1, Installer-Prerequis.ps1 (IIS, Visual C++, PHP), setup.php, collect.php,
+│                        Agent-Sentinelle.ps1 (agent des PC)
 ├─ installeur/           source du .exe (NSIS), construire.sh, essais automatiques sur Windows (absent du ZIP)
 └─ docs/                 RECHERCHE.md, captures
 
 C:\SentinelleDonnees\    base SQLite, sessions, clé d'accès Freebox (hors du site, réservé au pool)
+C:\Program Files\Sentinelle XDR\agent\   l'agent, sur chaque PC suivi ; etat\ : son dernier envoi, lisible
 ```

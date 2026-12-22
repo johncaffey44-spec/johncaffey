@@ -68,8 +68,12 @@ $box = [string]$passerelle.IPv4DefaultGateway[0].NextHop
 Set-MpPreference -DisableRealtimeMonitoring $false
 Remove-MpPreference -ExclusionPath 'C:\', 'D:\'
 Set-NetFirewallProfile -All -Enabled True
-try { Update-MpSignature -ErrorAction Stop } catch { Write-Host ('  définitions non mises à jour : ' + $_.Exception.Message) }
-$mp = Get-MpComputerStatus
+try { Update-MpSignature -ErrorAction Stop } catch { Write-Host ('  mise à jour de Defender : ' + $_.Exception.Message) }
+$limite = (Get-Date).AddSeconds(240)
+do { # Defender redémarre s'il vient de se mettre à jour
+    Start-Sleep -Seconds 5
+    try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { $mp = $null }
+} while (($null -eq $mp -or -not $mp.RealTimeProtectionEnabled) -and (Get-Date) -lt $limite)
 Write-Host ('  Microsoft Defender : ' + $mp.AMRunningMode + ', temps réel ' + $mp.RealTimeProtectionEnabled + ', protégé contre les falsifications ' + $mp.IsTamperProtected + ', définitions du ' + $mp.AntivirusSignatureLastUpdated)
 
 Titre 'Ce que Microsoft Defender pense des fichiers à télécharger'
@@ -325,6 +329,39 @@ Verifier 'envoi suivant : reçu' ((Faire-Passer) -eq 0) (Dernier-Resultat)
 Verifier 'choix retenu pour les prochaines mises à jour' ((Get-ItemProperty $cleProduit).Agent -eq '1') (Get-ItemProperty $cleProduit).Agent
 Verifier 'mauvaise adresse : refusée, code 1' ((Lancer 'powershell.exe' ($commande + ' -Installer -Serveur ftp://localhost/xdr/')) -eq 1)
 Controler-Agent 0
+
+# =============================================================================
+Titre 'README.md : HTTPS pour la console'
+$guide = [System.IO.File]::ReadAllText($dossierZip + '\xdr\README.md') -replace "`r"
+$chapitre = [regex]::Match($guide, '(?s)### HTTPS pour la console.*?\n---\n').Value
+$lignes = @([regex]::Match($chapitre, '(?s)```powershell\n(.*?)\n```').Groups[1].Value -split "`n")
+$confiance = [regex]::Match($chapitre, '(?m)^certutil .*$').Value
+Verifier 'commandes du guide trouvées' ($lignes.Count -eq 4 -and $lignes[3] -match '^Import-Certificate' -and $confiance -ne '') ($lignes -join ' | ')
+foreach ($ligne in $lignes[0..2]) { Write-Host ('  > ' + $ligne); Invoke-Expression $ligne | Out-Null }
+# Étape 2 du guide, faite à la main dans le Gestionnaire IIS
+Write-Host ('  ' + (Natif 'netsh.exe' @('http', 'add', 'sslcert', 'ipport=0.0.0.0:443', ('certhash=' + $c.Thumbprint), 'appid={4dc3e181-e14b-4a21-b022-59fc669b0914}', 'certstorename=MY')))
+Write-Host ('  ' + (Natif $appcmd @('set', 'site', '/site.name:Default Web Site', "/+bindings.[protocol='https',bindingInformation='*:443:']")))
+$https = 'https://' + $ip + '/xdr/'
+$rapport = Join-Path $env:TEMP 'rapport-https'
+New-Item -ItemType Directory -Path $rapport -Force | Out-Null
+Verifier 'certificat inconnu de ce PC : refus, code 1' ((Lancer 'powershell.exe' ($commande + ' -Installer -Serveur ' + $https + ' -Rapport "' + $rapport + '"')) -eq 1)
+$dit = [System.IO.File]::ReadAllText((Join-Path $rapport 'agent.ini'))
+Verifier 'le message parle du certificat' ($dit -match 'certificat https') $dit
+Verifier 'l''agent déjà installé n''a pas bougé' ((Lire-Reglages).serveur -eq $base) (Lire-Reglages).serveur
+Push-Location 'C:\'
+Write-Host (Natif 'cmd.exe' @('/c', $confiance))
+Pop-Location
+Verifier 'adresse IP en https' ((Lancer 'powershell.exe' ($commande + ' -Installer -Serveur ' + $https)) -eq 0 -and (Lire-Reglages).serveur -eq $https) (Lire-Reglages).serveur
+Controler-Agent 0
+Verifier 'nom du PC en https' ((Lancer 'powershell.exe' ($commande + ' -Installer -Serveur https://' + $env:COMPUTERNAME + '/xdr/')) -eq 0)
+Controler-Agent 0
+$edge = @(@(${env:ProgramFiles(x86)}, $env:ProgramFiles) | ForEach-Object { Join-Path $_ 'Microsoft\Edge\Application\msedge.exe' } | Where-Object { Test-Path $_ })[0]
+$vu = Join-Path $env:TEMP 'edge.html'
+$p = Start-Process -FilePath $edge -ArgumentList ('--headless=new --do-not-de-elevate --disable-gpu --no-first-run --user-data-dir="' + (Join-Path $env:TEMP 'edge') + '" --virtual-time-budget=5000 --dump-dom ' + $https) -RedirectStandardOutput $vu -PassThru
+if (-not $p.WaitForExit(90000)) { $p.Kill() }
+$html = [System.IO.File]::ReadAllText($vu)
+Verifier 'Edge ouvre la console sans avertissement' ($html -match '<title>[^<]*Sentinelle' -and $html -notmatch 'ERR_CERT') $html.Substring(0, [Math]::Min(300, $html.Length))
+Invoke-Expression $lignes[3] | Out-Null
 
 Titre 'Désinstallation du serveur : l''agent part avec lui'
 [void](Lancer $desinstaller '/S')
