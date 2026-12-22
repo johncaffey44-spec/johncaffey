@@ -226,12 +226,17 @@ function Controler-SansAgent([string]$Quand) {
 # =============================================================================
 
 function Lister-Autorites { return @(Get-ChildItem -LiteralPath 'Cert:\LocalMachine\Root' | Where-Object { $_.Subject -like 'CN=Sentinelle XDR - *' }) }
-# Fichiers où Windows garde les clés du site : leur nom y est écrit en clair
+# Fichiers où Windows garde les clés du site : leur nom y est écrit en clair. Les nôtres sont lisibles par les administrateurs :
+# une clé qui refuse la lecture appartient à un autre programme.
 function Lister-ClesHttps {
-    return @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramData 'Microsoft\Crypto\Keys') -Force | Where-Object {
-            [System.Text.Encoding]::Unicode.GetString([System.IO.File]::ReadAllBytes($_.FullName)) -match 'Sentinelle-XDR-HTTPS-' -or
-            [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($_.FullName)) -match 'Sentinelle-XDR-HTTPS-'
-        })
+    $trouvees = @()
+    foreach ($f in Get-ChildItem -LiteralPath (Join-Path $env:ProgramData 'Microsoft\Crypto\Keys') -Force) {
+        try { $octets = [System.IO.File]::ReadAllBytes($f.FullName) } catch [System.UnauthorizedAccessException] { continue }
+        foreach ($codage in [System.Text.Encoding]::Unicode, [System.Text.Encoding]::ASCII) {
+            if ($codage.GetString($octets) -match 'Sentinelle-XDR-HTTPS-') { $trouvees += $f; break }
+        }
+    }
+    return $trouvees
 }
 function Controler-SansHttps([string]$Quand) {
     $restes = @()
