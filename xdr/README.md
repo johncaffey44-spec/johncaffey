@@ -76,8 +76,22 @@ Relancer le fichier sur le serveur le **met à jour**, sans toucher aux données
 
 Si le **contrôle intelligent des applications** est activé sur un PC (Sécurité Windows › Contrôle des applications et du navigateur), il bloque les programmes inconnus et non signés, [sans exception possible](https://support.microsoft.com/fr-fr/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions) :
 
-- **poste de consultation** : laissez-le activé. Ouvrez l'adresse du serveur dans Edge, puis **⋯** › *Autres outils* › *Applications* › *Installer ce site en tant qu'application* : le résultat est le même, mais sans l'agent : Windows bride les scripts non signés ;
+- **poste de consultation** : laissez-le activé. Ouvrez l'adresse du serveur dans Edge, puis **⋯** › *Autres outils* › *Applications* › *Installer ce site en tant qu'application* : le résultat est le même, mais sans l'agent : Windows bride les scripts non signés. Le certificat s'accepte alors à la main, avant d'installer l'application : voir ci-dessous ;
 - **serveur** : il faut le désactiver. Un Windows à jour permet de le réactiver ensuite, mais il pourrait alors bloquer PHP ou l'analyse programmée.
+
+**Accepter le certificat sans l'installateur** : ouvrez `http://ADRESSE-DU-PC/xdr/`, onglet *Mac, Linux* de la page d'aide, et téléchargez le certificat (*Conserver* si Edge hésite). Dans une invite de commandes **administrateur** (menu Démarrer › `cmd` › *Exécuter en tant qu'administrateur*), affichez ensuite son empreinte :
+
+```bash
+certutil -hashfile "%USERPROFILE%\Downloads\Sentinelle-XDR.crt" SHA256
+```
+
+Ses 16 premiers caractères doivent être ceux du code du certificat, lu sur l'écran du serveur. Sinon, supprimez le fichier. S'ils correspondent :
+
+```bash
+certutil -addstore Root "%USERPROFILE%\Downloads\Sentinelle-XDR.crt"
+```
+
+Pour le retirer un jour : `certlm.msc` › *Autorités de certification racines de confiance* › *Certificats* › « Sentinelle XDR ».
 
 **Installation silencieuse** (invite de commandes administrateur) :
 
@@ -215,6 +229,8 @@ Les codes `S-1-…` sont les mêmes dans toutes les langues de Windows : `S-1-5-
 
 Sans HTTPS, votre mot de passe traverse le réseau de la maison en clair : un appareil piraté, ou un enfant débrouillard, peut le lire puis lever ses propres limites. L'installation du serveur met donc le HTTPS en place, et la console refuse ensuite toute connexion en clair venant d'un autre appareil.
 
+> **Tutoriel illustré** (captures annotées, flèches et encadrés) : [`docs/Tutoriel-HTTPS.pdf`](docs/Tutoriel-HTTPS.pdf).
+
 **À faire une fois sur chaque appareil**, car aucun ne peut connaître d'avance un certificat fabriqué chez vous :
 
 | Appareil | À faire |
@@ -229,7 +245,7 @@ Sans HTTPS, votre mot de passe traverse le réseau de la maison en clair : un ap
 
 ![À gauche, le serveur affiche le code du certificat ; à droite, un autre PC le demande](docs/captures/code-certificat.png)
 
-**Ensuite, changez le mot de passe de la console** s'il a déjà servi en HTTP : quelqu'un a pu le noter. Et gardez l'habitude de l'ouvrir par son raccourci : sans cadenas dans la barre d'adresse, ne tapez pas le mot de passe.
+**Ensuite, changez le mot de passe de la console** s'il a déjà servi en HTTP : quelqu'un a pu le noter. Et gardez l'habitude de l'ouvrir par son raccourci : si l'adresse ne commence pas par `https://`, ou si le navigateur affiche « Non sécurisé », ne tapez pas le mot de passe (Chrome n'affiche plus de cadenas).
 
 **Ce que vaut ce certificat**
 - Il ne vaut que pour les noms et les adresses de **ce** serveur : volé ou détourné, il ne permettrait pas d'imiter votre banque. Windows, Edge, Chrome, Firefox et l'iPhone appliquent cette limite ; Chrome sur Android, non.

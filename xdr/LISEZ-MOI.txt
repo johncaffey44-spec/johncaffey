@@ -68,6 +68,7 @@ AVANT DE COMMENCER
    Le code reste affiché sur le serveur : Paramètres > Connexion chiffrée. Ne le
    prenez jamais dans un message ni sur une page ouverte en http://.
    La console servait déjà en HTTP ? Changez son mot de passe ensuite.
+   Pas à pas, avec captures annotées : docs\Tutoriel-HTTPS.pdf
 
 7. SUIVRE L'ÉTAT DES PC WINDOWS (FACULTATIF)
    L'agent envoie à la console l'état de l'antivirus, du pare-feu et des mises à

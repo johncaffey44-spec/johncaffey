@@ -1368,6 +1368,7 @@ Function InstallerServeur
   Call CreerRaccourci
   CreateShortCut "$SMPROGRAMS\${NOM}\Tutoriel - Associer la Freebox.lnk" "$INSTDIR\paquet\docs\Tutoriel-Associer-Freebox.pdf"
   CreateShortCut "$SMPROGRAMS\${NOM}\Tutoriel - AdGuard Home.lnk" "$INSTDIR\paquet\docs\Tutoriel-AdGuard-Home.pdf"
+  CreateShortCut "$SMPROGRAMS\${NOM}\Tutoriel - Passer en HTTPS.lnk" "$INSTDIR\paquet\docs\Tutoriel-HTTPS.pdf"
   CreateShortCut "$SMPROGRAMS\${NOM}\Journaux d'installation.lnk" "$INSTDIR\journaux"
   ${If} $OptBureau = 1
     StrCpy $R0 "$DESKTOP\${NOM}"

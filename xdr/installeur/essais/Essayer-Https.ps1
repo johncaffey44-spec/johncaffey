@@ -340,6 +340,15 @@ Verifier 'PC inconnu : page d''aide, sans champ pour le mot de passe' ($html.Sta
 Verifier 'PC inconnu : le code n''est pas montré en clair' (-not $html.Contains($code))
 $html = Voir-DansEdge ('https://' + $ip + '/xdr/') 'ERR_CERT'
 Verifier 'PC inconnu : Edge avertit' ($html -match 'ERR_CERT_AUTHORITY_INVALID') (Extrait $html)
+# Les deux commandes du guide pour un PC dont Windows bloque les programmes non signés, donc l'installateur
+$recu = Join-Path $env:TEMP 'Sentinelle-XDR.crt'
+[void](Natif 'curl.exe' @('-s', '-o', $recu, ($clair + 'api.php?action=certificat')))
+$empreinte = Natif 'certutil.exe' @('-hashfile', $recu, 'SHA256')
+Verifier 'sans l''installateur : l''empreinte du fichier commence par le code' ($empreinte -match ('(?m)^' + $code.Replace('-', ''))) $empreinte
+$ajout = Natif 'certutil.exe' @('-addstore', 'Root', $recu)
+$html = Voir-DansEdge ('https://' + $ip + '/xdr/') 'type="password"'
+Verifier 'sans l''installateur : Edge ouvre la console sans avertissement' ($html.StartsWith('https://' + $ip + '/xdr/') -and $html -match 'type="password"') ($ajout + ' ' + (Extrait $html))
+@(Lister-Autorites) | ForEach-Object { Remove-Item -LiteralPath $_.PSPath -Force }
 Verifier 'Confiance-Https.ps1 avec la vraie console' ((Faire-Confiance $clair $code) -eq 0 -and (Demander ('https://' + $ip + '/xdr/')).Code -eq 200) $script:Dit
 Remove-ItemProperty -LiteralPath $cleProduit -Name 'Autorite' # ce PC reste le serveur, pas un poste
 
