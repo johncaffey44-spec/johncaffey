@@ -20,7 +20,7 @@ foreach ($fonction in $arbre.EndBlock.Statements | Where-Object { $_ -is [System
 }
 $script:Curl = Join-Path $env:windir 'System32\curl.exe'
 
-$ip = [string](@(Get-NetIPConfiguration | Where-Object { $null -ne $_.IPv4DefaultGateway })[0].IPv4Address[0].IPAddress)
+$ip = (Lire-Reseau).Adresse
 $raccourci = Join-Path $menu 'Sentinelle XDR.lnk'
 $edge = @(@(${env:ProgramFiles(x86)}, $env:ProgramFiles) | ForEach-Object { Join-Path $_ 'Microsoft\Edge\Application\msedge.exe' } | Where-Object { Test-Path $_ })[0]
 

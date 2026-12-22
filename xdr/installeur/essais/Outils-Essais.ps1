@@ -63,6 +63,13 @@ function Montrer-Journal {
     $script:Journal = [System.IO.File]::ReadAllText($j.FullName)
     Write-Host ('::group::' + $j.Name); Write-Host $script:Journal; Write-Host '::endgroup::'
 }
+# Adresse de ce PC, box et carte réseau, par la route vers Internet. Get-NetIPConfiguration dirait la même chose, mais plante
+# si une carte réseau apparaît ou disparaît pendant qu'il lit, ce qui arrive sur ces machines.
+function Lire-Reseau {
+    $route = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Where-Object { [string]$_.NextHop -ne '0.0.0.0' } | Sort-Object -Property { [int]$_.RouteMetric + [int]$_.InterfaceMetric })[0]
+    $adresse = @(Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $route.InterfaceIndex | Where-Object { [string]$_.AddressState -eq 'Preferred' })[0]
+    return [pscustomobject]@{ Adresse = [string]$adresse.IPAddress; Box = [string]$route.NextHop; Carte = [int]$route.InterfaceIndex }
+}
 function Raccourci([string]$Fichier) {
     if (-not (Test-Path -LiteralPath $Fichier)) { return $null }
     return (New-Object -ComObject WScript.Shell).CreateShortcut($Fichier)

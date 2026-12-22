@@ -13,9 +13,9 @@ param(
 Titre 'Ce PC'
 $os = Get-CimInstance Win32_OperatingSystem
 Write-Host ('  ' + $os.Caption + ' ' + $os.Version + ', ' + $env:PROCESSOR_ARCHITECTURE + ', PowerShell ' + $PSVersionTable.PSVersion + ', démarré ' + $os.LastBootUpTime)
-$passerelle = @(Get-NetIPConfiguration | Where-Object { $null -ne $_.IPv4DefaultGateway })[0]
-$ip = [string]$passerelle.IPv4Address[0].IPAddress
-$box = [string]$passerelle.IPv4DefaultGateway[0].NextHop
+$reseau = Lire-Reseau
+$ip = $reseau.Adresse
+$box = $reseau.Box
 $mp = Preparer-Protections
 
 Titre 'Ce que Microsoft Defender pense des fichiers à télécharger'
@@ -67,7 +67,7 @@ Verifier 'nom du PC' ($r.name -eq [System.Net.Dns]::GetHostName()) $r.name
 Verifier 'version de Windows' ($r.os.name -eq $os.Caption -and $r.os.build -eq [int]$cv.CurrentBuild -and $r.os.rev -eq [int]$cv.UBR -and $r.os.edition -eq $cv.EditionID -and $r.os.server -eq ($os.ProductType -ne 1)) ($r.os | ConvertTo-Json -Compress)
 Verifier 'durée de fonctionnement' ([Math]::Abs($r.up - ((Get-Date) - $os.LastBootUpTime).TotalSeconds) -lt 180) $r.up
 Verifier 'heure du PC' ([Math]::Abs($r.ts - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -lt 180) $r.ts
-$carte = Get-NetAdapter -InterfaceIndex $passerelle.InterfaceIndex
+$carte = @(Get-NetAdapter -InterfaceIndex $reseau.Carte)[0]
 Verifier 'carte réseau' (@($r.net | Where-Object { $_.ip -eq $ip -and $_.mac -eq $carte.MacAddress }).Count -eq 1) ($r.net | ConvertTo-Json -Compress)
 Verifier 'Microsoft Defender' ($r.def.mode -eq $mp.AMRunningMode -and $r.def.realtime -eq $mp.RealTimeProtectionEnabled -and $r.def.tamper -eq $mp.IsTamperProtected -and $r.def.on -eq $mp.AntivirusEnabled) ($r.def | ConvertTo-Json -Compress)
 Verifier 'date des définitions' ([Math]::Abs($r.def.sig - ([DateTimeOffset]$mp.AntivirusSignatureLastUpdated).ToUnixTimeSeconds()) -lt 7200) $r.def.sig

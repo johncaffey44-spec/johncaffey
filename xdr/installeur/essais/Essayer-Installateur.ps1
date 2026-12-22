@@ -135,7 +135,7 @@ Verifier 'ni IIS, ni PHP, ni données sur un poste' (-not (Test-Path 'C:\PHP') -
 Verifier 'désinstallation sans trace' (-not (Test-Path $programme) -and -not (Test-Path $cleProduit) -and -not (Test-Path $cleDesinstallation) -and @(Get-ChildItem $menu, $bureau -Filter 'Sentinelle*').Count -eq 0)
 
 Titre 'Poste de consultation, à l''écran'
-$ip = [string](@(Get-NetIPConfiguration | Where-Object { $null -ne $_.IPv4DefaultGateway })[0].IPv4Address[0].IPAddress)
+$ip = (Lire-Reseau).Adresse
 $fauxServeur = 'http://' + $ip + ':8099/xdr/'
 Ouvrir-FauxServeur 8099 # il annonce d'abord la version 1.2.2, qui ne connaît pas l'agent
 

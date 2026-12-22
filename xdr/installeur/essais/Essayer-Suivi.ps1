@@ -52,9 +52,9 @@ function Attendre-Alerte([string]$Regle, [int]$Secondes = 240) {
 Titre 'Ce PC'
 $os = Get-CimInstance Win32_OperatingSystem
 Write-Host ('  ' + $os.Caption + ' ' + $os.Version + ', ' + $env:PROCESSOR_ARCHITECTURE + ', PowerShell ' + $PSVersionTable.PSVersion + ', démarré ' + $os.LastBootUpTime)
-$passerelle = @(Get-NetIPConfiguration | Where-Object { $null -ne $_.IPv4DefaultGateway })[0]
-$ip = [string]$passerelle.IPv4Address[0].IPAddress
-$box = [string]$passerelle.IPv4DefaultGateway[0].NextHop
+$reseau = Lire-Reseau
+$ip = $reseau.Adresse
+$box = $reseau.Box
 [void](Preparer-Protections)
 $dossierZip = Join-Path $env:RUNNER_TEMP 'zip'
 Expand-Archive -LiteralPath $zip -DestinationPath $dossierZip
