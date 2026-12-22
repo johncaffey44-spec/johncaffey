@@ -1,0 +1,132 @@
+name: Essai temporaire
+
+on:
+  push:
+    paths:
+      - ".github/workflows/essai-temporaire.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  sonde:
+    name: Duree de l'agent sur ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-11-arm, windows-latest]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mesurer
+        timeout-minutes: 12
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          function Temps-Processus([string]$Nom) {
+              $s = 0.0
+              foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Nom + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
+              return $s
+          }
+          $d = 'C:\Sonde'
+          New-Item -ItemType Directory $d -Force | Out-Null
+          & icacls.exe $d /grant '*S-1-5-19:(OI)(CI)M' | Out-Null
+
+          # script vide : heure de demarrage du processus, heure de la premiere ligne, processeur deja consomme
+          Set-Content (Join-Path $d 'vide.ps1') @'
+          param([string]$Sortie)
+          $p = [System.Diagnostics.Process]::GetCurrentProcess()
+          [System.IO.File]::AppendAllText($Sortie, ('processus ' + $p.StartTime.ToString('HH:mm:ss.fff') + ' | premiere ligne ' + [DateTime]::Now.ToString('HH:mm:ss.fff') + ' | cpu ' + $p.TotalProcessorTime.TotalSeconds.ToString('0.00') + "`r`n"))
+          '@
+          function Passer([string]$Titre, [string]$Compte, [string]$Fichier, [string]$Arguments, [string]$Trace) {
+              Remove-Item $Trace -ErrorAction SilentlyContinue
+              $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $Fichier + '" ' + $Arguments)
+              Register-ScheduledTask -TaskName 'Sonde' -Action $action -Principal (New-ScheduledTaskPrincipal -UserId $Compte -LogonType ServiceAccount) -Force | Out-Null
+              foreach ($n in 1, 2) {
+                  $av = Temps-Processus 'MsMpEng.exe'
+                  $chrono = [System.Diagnostics.Stopwatch]::StartNew()
+                  $t = [DateTime]::Now
+                  Start-ScheduledTask -TaskName 'Sonde'
+                  do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'Sonde').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 90)
+                  Write-Host ('## ' + $Titre + ', passage ' + $n + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
+              }
+              if (Test-Path $Trace) { Write-Host ([System.IO.File]::ReadAllText($Trace)) }
+          }
+
+          # agent installe face a un faux serveur, puis muni de points de mesure
+          $passerelle = @(Get-NetIPConfiguration | Where-Object { $null -ne $_.IPv4DefaultGateway })[0]
+          $ip = [string]$passerelle.IPv4Address[0].IPAddress
+          $faux = Start-Job -ArgumentList 8099 {
+              param($Port)
+              $h = New-Object System.Net.HttpListener
+              $h.Prefixes.Add('http://+:' + $Port + '/'); $h.Start()
+              while ($true) {
+                  $c = $h.GetContext()
+                  $texte = '{"ok":true,"data":{"needs_setup":false,"setup_allowed":false,"authenticated":false,"version":"1.4.0","state":"ok"}}'
+                  if ($c.Request.HttpMethod -eq 'POST') { $l = New-Object System.IO.StreamReader($c.Request.InputStream); [void]$l.ReadToEnd() }
+                  $o = [System.Text.Encoding]::UTF8.GetBytes($texte)
+                  $c.Response.ContentType = 'application/json; charset=utf-8'
+                  $c.Response.OutputStream.Write($o, 0, $o.Length); $c.Response.Close()
+              }
+          }
+          Start-Sleep -Seconds 5
+          $chrono = [System.Diagnostics.Stopwatch]::StartNew()
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File xdr\tools\Agent-Sentinelle.ps1 -Installer -Serveur ('http://' + $ip + ':8099/xdr/')
+          Write-Host ('installation : code ' + $LASTEXITCODE + ', ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s')
+          $agent = Join-Path $env:ProgramFiles 'Sentinelle XDR\agent\Agent-Sentinelle.ps1'
+          $trace = Join-Path $env:ProgramFiles 'Sentinelle XDR\agent\etat\trace.txt'
+          Unregister-ScheduledTask -TaskName 'Sentinelle XDR - Etat du PC' -Confirm:$false
+          $utf8 = New-Object System.Text.UTF8Encoding($true)
+          $s = [System.IO.File]::ReadAllText($agent, $utf8)
+          function Inserer([string]$Apres, [string]$Texte) {
+              $i = $script:s.IndexOf($Apres)
+              if ($i -lt 0) { throw ('introuvable : ' + $Apres) }
+              $script:s = $script:s.Insert($i + $Apres.Length, "`r`n" + $Texte)
+          }
+          Inserer "`$DossierEtat = Join-Path `$Dossier 'etat'" ''
+          $script:s = $script:s.Replace("`$ErrorActionPreference = 'Stop'", @'
+          $ErrorActionPreference = 'Stop'
+          function Trace([string]$Ou) { $p = [System.Diagnostics.Process]::GetCurrentProcess(); [System.IO.File]::AppendAllText('TRACE', ([DateTime]::Now.ToString('HH:mm:ss.fff') + ' cpu ' + $p.TotalProcessorTime.TotalSeconds.ToString('0.00') + ' ' + $Ou + "`r`n")) }
+          Trace ('premiere ligne ; processus demarre a ' + [System.Diagnostics.Process]::GetCurrentProcess().StartTime.ToString('HH:mm:ss.fff'))
+          '@.Replace('TRACE', $trace))
+          Inserer 'function Read-Partie([string]$Nom, [scriptblock]$Lecture) {' '    Trace (''debut '' + $Nom)'
+          Inserer 'function Send-Etat {' '    Trace ''Send-Etat'''
+          Inserer '    $adresse = [Uri][string]$reglages.serveur' '        Trace ''joindre la console'''
+          Inserer '            $chemin = Get-Chemin $adresse' '            Trace ''chemin trouve'''
+          Inserer '                $texte = ConvertTo-JsonLisible $etat' '                Trace ''etat lu'''
+          Inserer '                $r = Send-Message ([string]$reglages.serveur) $texte ([string]$reglages.n)' '                Trace ''message envoye'''
+          $s = $s.Replace('    exit $script:CodeSortie' + "`r`n}", '    Trace ''fin''' + "`r`n" + '    exit $script:CodeSortie' + "`r`n}")
+          [System.IO.File]::WriteAllText($agent, $s, $utf8)
+          $memoire = Join-Path $env:ProgramFiles 'Sentinelle XDR\agent\etat\memoire.json'
+          function Agent([string]$Titre) {
+              # la minute d'attente entre deux envois est sautee
+              foreach ($n in 1, 2) {
+                  [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
+                  $av = Temps-Processus 'MsMpEng.exe'
+                  Remove-Item $trace -ErrorAction SilentlyContinue
+                  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $agent + '"')
+                  Register-ScheduledTask -TaskName 'SondeAgent' -Action $action -Principal (New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\LOCAL SERVICE' -LogonType ServiceAccount) -Force | Out-Null
+                  $chrono = [System.Diagnostics.Stopwatch]::StartNew()
+                  $t = [DateTime]::Now
+                  Start-ScheduledTask -TaskName 'SondeAgent'
+                  do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+                  Write-Host ('## ' + $Titre + ', passage ' + $n + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
+                  if (Test-Path $trace) { Write-Host ([System.IO.File]::ReadAllText($trace)) }
+              }
+          }
+          Write-Host '=============== machine telle quelle (disques exclus de l''antivirus)'
+          Passer 'script vide, Service local' 'NT AUTHORITY\LOCAL SERVICE' (Join-Path $d 'vide.ps1') (Join-Path $d 'ls.txt') (Join-Path $d 'ls.txt')
+          Agent 'agent'
+          Write-Host '=============== comme chez l''utilisateur (temps reel, aucune exclusion)'
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Remove-MpPreference -ExclusionPath 'C:\', 'D:\'
+          Start-Sleep -Seconds 10
+          $mp = Get-MpComputerStatus
+          $pref = Get-MpPreference
+          Write-Host ('temps reel ' + $mp.RealTimeProtectionEnabled + ', cloud ' + $pref.MAPSReporting + ', niveau ' + $pref.CloudBlockLevel + ', delai ' + $pref.CloudExtendedTimeout + ', envoi ' + $pref.SubmitSamplesConsent)
+          Passer 'script vide, Service local' 'NT AUTHORITY\LOCAL SERVICE' (Join-Path $d 'vide.ps1') (Join-Path $d 'ls.txt') (Join-Path $d 'ls.txt')
+          Passer 'script vide, Systeme' 'NT AUTHORITY\SYSTEM' (Join-Path $d 'vide.ps1') (Join-Path $d 'sy.txt') (Join-Path $d 'sy.txt')
+          Agent 'agent'
+          exit 0
