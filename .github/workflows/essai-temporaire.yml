@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         cas: [agent, temoin]
-        numero: [1, 2, 3]
+        numero: [1, 2]
     runs-on: windows-11-arm
     timeout-minutes: 20
     env:
@@ -41,15 +41,18 @@ jobs:
               foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Quoi + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
               return $s
           }
-          function Passer([string]$Titre) {
+          function Passer([string]$Titre, [string]$Tache = 'Sentinelle XDR - Etat du PC') {
               if ($env:CAS -ne 'agent') { Dire ('temoin : attente de 20 s a la place de ' + $Titre); Start-Sleep -Seconds 20; return }
+              $attente = [System.Diagnostics.Stopwatch]::StartNew()
+              while (@(267009, 267011, 267045) -contains (Get-ScheduledTaskInfo -TaskName $Tache).LastTaskResult -and $attente.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Milliseconds 200 }
+              if ($attente.Elapsed.TotalSeconds -gt 1) { Dire ('un passage etait en cours : attente de ' + $attente.Elapsed.TotalSeconds.ToString('0.0') + ' s') }
               [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
               Remove-Item $trace -ErrorAction SilentlyContinue
               $av = Temps-Processus 'MsMpEng.exe'
               $chrono = [System.Diagnostics.Stopwatch]::StartNew()
               $t = [DateTime]::Now
-              Start-ScheduledTask -TaskName 'SondeAgent'
-              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+              Start-ScheduledTask -TaskName $Tache
+              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName $Tache).LastTaskResult } while ((@(267009, 267011, 267045) -contains $r -or ([System.IO.File]::ReadAllText($memoire) -match '"essai": 0,')) -and $chrono.Elapsed.TotalSeconds -lt 120)
               Dire ('## ' + $Titre + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
               if (Test-Path $trace) { Dire ("trace`r`n" + [System.IO.File]::ReadAllText($trace)) }
           }
@@ -81,7 +84,6 @@ jobs:
           $chrono = [System.Diagnostics.Stopwatch]::StartNew()
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File xdr\tools\Agent-Sentinelle.ps1 -Installer -Serveur ('http://' + $ip + ':8099/xdr/')
           Dire ('installation : code ' + $LASTEXITCODE + ', ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s')
-          Unregister-ScheduledTask -TaskName 'Sentinelle XDR - Etat du PC' -Confirm:$false
           $utf8 = New-Object System.Text.UTF8Encoding($true)
           $s = [System.IO.File]::ReadAllText($agent, $utf8)
           $s = $s.Replace("`$ErrorActionPreference = 'Stop'", @'
@@ -103,17 +105,20 @@ jobs:
           $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $agent + '"')
           Register-ScheduledTask -TaskName 'SondeAgent' -Action $action -Principal (New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\LOCAL SERVICE' -LogonType ServiceAccount) -Force | Out-Null
           }
+          Passer 'vraie tache 1'
+          Passer 'vraie tache 2'
+          Passer 'tache simple' 'SondeAgent'
           Defender
           exit 0
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.cas }}-${{ matrix.numero }}-a-installer
           path: C:\Rapport\a-installer.txt
-      - name: b-passages-exclusions
+      - name: b-pare-feu
         timeout-minutes: 8
         shell: powershell
         run: |
-          $Nom = 'b-passages-exclusions'
+          $Nom = 'b-pare-feu'
           $ErrorActionPreference = 'Stop'
           $ProgressPreference = 'SilentlyContinue'
           $dossier = Join-Path $env:ProgramFiles 'Sentinelle XDR\agent'
@@ -128,15 +133,18 @@ jobs:
               foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Quoi + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
               return $s
           }
-          function Passer([string]$Titre) {
+          function Passer([string]$Titre, [string]$Tache = 'Sentinelle XDR - Etat du PC') {
               if ($env:CAS -ne 'agent') { Dire ('temoin : attente de 20 s a la place de ' + $Titre); Start-Sleep -Seconds 20; return }
+              $attente = [System.Diagnostics.Stopwatch]::StartNew()
+              while (@(267009, 267011, 267045) -contains (Get-ScheduledTaskInfo -TaskName $Tache).LastTaskResult -and $attente.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Milliseconds 200 }
+              if ($attente.Elapsed.TotalSeconds -gt 1) { Dire ('un passage etait en cours : attente de ' + $attente.Elapsed.TotalSeconds.ToString('0.0') + ' s') }
               [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
               Remove-Item $trace -ErrorAction SilentlyContinue
               $av = Temps-Processus 'MsMpEng.exe'
               $chrono = [System.Diagnostics.Stopwatch]::StartNew()
               $t = [DateTime]::Now
-              Start-ScheduledTask -TaskName 'SondeAgent'
-              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+              Start-ScheduledTask -TaskName $Tache
+              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName $Tache).LastTaskResult } while ((@(267009, 267011, 267045) -contains $r -or ([System.IO.File]::ReadAllText($memoire) -match '"essai": 0,')) -and $chrono.Elapsed.TotalSeconds -lt 120)
               Dire ('## ' + $Titre + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
               if (Test-Path $trace) { Dire ("trace`r`n" + [System.IO.File]::ReadAllText($trace)) }
           }
@@ -149,13 +157,14 @@ jobs:
               Dire ('memoire libre ' + [int]($o.FreePhysicalMemory / 1024) + ' Mo sur ' + [int]($o.TotalVisibleMemorySize / 1024))
               foreach ($p in @(Get-Process | Sort-Object CPU -Descending | Select-Object -First 8)) { Dire ('processus ' + $p.ProcessName + ' cpu ' + [int]$p.CPU + ' s, ' + [int]($p.WorkingSet64 / 1048576) + ' Mo') }
           }
-          Passer 'agent 1'
-          Passer 'agent 2'
+          Set-NetFirewallProfile -All -Enabled True
+          Passer 'vraie tache 1'
+          Passer 'vraie tache 2'
           exit 0
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.cas }}-${{ matrix.numero }}-b-passages-exclusions
-          path: C:\Rapport\b-passages-exclusions.txt
+          name: ${{ matrix.cas }}-${{ matrix.numero }}-b-pare-feu
+          path: C:\Rapport\b-pare-feu.txt
       - name: c-sans-exclusion
         timeout-minutes: 8
         shell: powershell
@@ -175,15 +184,18 @@ jobs:
               foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Quoi + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
               return $s
           }
-          function Passer([string]$Titre) {
+          function Passer([string]$Titre, [string]$Tache = 'Sentinelle XDR - Etat du PC') {
               if ($env:CAS -ne 'agent') { Dire ('temoin : attente de 20 s a la place de ' + $Titre); Start-Sleep -Seconds 20; return }
+              $attente = [System.Diagnostics.Stopwatch]::StartNew()
+              while (@(267009, 267011, 267045) -contains (Get-ScheduledTaskInfo -TaskName $Tache).LastTaskResult -and $attente.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Milliseconds 200 }
+              if ($attente.Elapsed.TotalSeconds -gt 1) { Dire ('un passage etait en cours : attente de ' + $attente.Elapsed.TotalSeconds.ToString('0.0') + ' s') }
               [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
               Remove-Item $trace -ErrorAction SilentlyContinue
               $av = Temps-Processus 'MsMpEng.exe'
               $chrono = [System.Diagnostics.Stopwatch]::StartNew()
               $t = [DateTime]::Now
-              Start-ScheduledTask -TaskName 'SondeAgent'
-              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+              Start-ScheduledTask -TaskName $Tache
+              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName $Tache).LastTaskResult } while ((@(267009, 267011, 267045) -contains $r -or ([System.IO.File]::ReadAllText($memoire) -match '"essai": 0,')) -and $chrono.Elapsed.TotalSeconds -lt 120)
               Dire ('## ' + $Titre + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
               if (Test-Path $trace) { Dire ("trace`r`n" + [System.IO.File]::ReadAllText($trace)) }
           }
@@ -196,20 +208,20 @@ jobs:
               Dire ('memoire libre ' + [int]($o.FreePhysicalMemory / 1024) + ' Mo sur ' + [int]($o.TotalVisibleMemorySize / 1024))
               foreach ($p in @(Get-Process | Sort-Object CPU -Descending | Select-Object -First 8)) { Dire ('processus ' + $p.ProcessName + ' cpu ' + [int]$p.CPU + ' s, ' + [int]($p.WorkingSet64 / 1048576) + ' Mo') }
           }
-          Set-MpPreference -DisableRealtimeMonitoring $false
           Remove-MpPreference -ExclusionPath 'C:\', 'D:\'
-          Start-Sleep -Seconds 10
+          Passer 'vraie tache 1'
+          Passer 'vraie tache 2'
           Defender
           exit 0
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.cas }}-${{ matrix.numero }}-c-sans-exclusion
           path: C:\Rapport\c-sans-exclusion.txt
-      - name: d-passages-reels
+      - name: d-mise-a-jour
         timeout-minutes: 8
         shell: powershell
         run: |
-          $Nom = 'd-passages-reels'
+          $Nom = 'd-mise-a-jour'
           $ErrorActionPreference = 'Stop'
           $ProgressPreference = 'SilentlyContinue'
           $dossier = Join-Path $env:ProgramFiles 'Sentinelle XDR\agent'
@@ -224,15 +236,18 @@ jobs:
               foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Quoi + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
               return $s
           }
-          function Passer([string]$Titre) {
+          function Passer([string]$Titre, [string]$Tache = 'Sentinelle XDR - Etat du PC') {
               if ($env:CAS -ne 'agent') { Dire ('temoin : attente de 20 s a la place de ' + $Titre); Start-Sleep -Seconds 20; return }
+              $attente = [System.Diagnostics.Stopwatch]::StartNew()
+              while (@(267009, 267011, 267045) -contains (Get-ScheduledTaskInfo -TaskName $Tache).LastTaskResult -and $attente.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Milliseconds 200 }
+              if ($attente.Elapsed.TotalSeconds -gt 1) { Dire ('un passage etait en cours : attente de ' + $attente.Elapsed.TotalSeconds.ToString('0.0') + ' s') }
               [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
               Remove-Item $trace -ErrorAction SilentlyContinue
               $av = Temps-Processus 'MsMpEng.exe'
               $chrono = [System.Diagnostics.Stopwatch]::StartNew()
               $t = [DateTime]::Now
-              Start-ScheduledTask -TaskName 'SondeAgent'
-              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+              Start-ScheduledTask -TaskName $Tache
+              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName $Tache).LastTaskResult } while ((@(267009, 267011, 267045) -contains $r -or ([System.IO.File]::ReadAllText($memoire) -match '"essai": 0,')) -and $chrono.Elapsed.TotalSeconds -lt 120)
               Dire ('## ' + $Titre + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
               if (Test-Path $trace) { Dire ("trace`r`n" + [System.IO.File]::ReadAllText($trace)) }
           }
@@ -245,14 +260,20 @@ jobs:
               Dire ('memoire libre ' + [int]($o.FreePhysicalMemory / 1024) + ' Mo sur ' + [int]($o.TotalVisibleMemorySize / 1024))
               foreach ($p in @(Get-Process | Sort-Object CPU -Descending | Select-Object -First 8)) { Dire ('processus ' + $p.ProcessName + ' cpu ' + [int]$p.CPU + ' s, ' + [int]($p.WorkingSet64 / 1048576) + ' Mo') }
           }
-          Passer 'agent 1'
-          Passer 'agent 2'
-          Passer 'agent 3'
+          $chrono = [System.Diagnostics.Stopwatch]::StartNew()
+          $maj = Update-MpSignature -AsJob
+          if ($null -eq (Wait-Job $maj -Timeout 180)) { Dire 'mise a jour : toujours en cours apres 3 minutes' }
+          else { try { Receive-Job $maj -ErrorAction Stop | Out-Null } catch { Dire ('mise a jour : ' + $_.Exception.Message) } }
+          Dire ('mise a jour des definitions : ' + $chrono.Elapsed.TotalSeconds.ToString('0') + ' s')
+          Passer 'vraie tache 1'
+          Passer 'vraie tache 2'
+          Passer 'tache simple' 'SondeAgent'
+          Defender
           exit 0
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.cas }}-${{ matrix.numero }}-d-passages-reels
-          path: C:\Rapport\d-passages-reels.txt
+          name: ${{ matrix.cas }}-${{ matrix.numero }}-d-mise-a-jour
+          path: C:\Rapport\d-mise-a-jour.txt
       - name: e-attente-1
         timeout-minutes: 8
         shell: powershell
@@ -272,15 +293,18 @@ jobs:
               foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Quoi + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
               return $s
           }
-          function Passer([string]$Titre) {
+          function Passer([string]$Titre, [string]$Tache = 'Sentinelle XDR - Etat du PC') {
               if ($env:CAS -ne 'agent') { Dire ('temoin : attente de 20 s a la place de ' + $Titre); Start-Sleep -Seconds 20; return }
+              $attente = [System.Diagnostics.Stopwatch]::StartNew()
+              while (@(267009, 267011, 267045) -contains (Get-ScheduledTaskInfo -TaskName $Tache).LastTaskResult -and $attente.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Milliseconds 200 }
+              if ($attente.Elapsed.TotalSeconds -gt 1) { Dire ('un passage etait en cours : attente de ' + $attente.Elapsed.TotalSeconds.ToString('0.0') + ' s') }
               [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
               Remove-Item $trace -ErrorAction SilentlyContinue
               $av = Temps-Processus 'MsMpEng.exe'
               $chrono = [System.Diagnostics.Stopwatch]::StartNew()
               $t = [DateTime]::Now
-              Start-ScheduledTask -TaskName 'SondeAgent'
-              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+              Start-ScheduledTask -TaskName $Tache
+              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName $Tache).LastTaskResult } while ((@(267009, 267011, 267045) -contains $r -or ([System.IO.File]::ReadAllText($memoire) -match '"essai": 0,')) -and $chrono.Elapsed.TotalSeconds -lt 120)
               Dire ('## ' + $Titre + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
               if (Test-Path $trace) { Dire ("trace`r`n" + [System.IO.File]::ReadAllText($trace)) }
           }
@@ -294,6 +318,8 @@ jobs:
               foreach ($p in @(Get-Process | Sort-Object CPU -Descending | Select-Object -First 8)) { Dire ('processus ' + $p.ProcessName + ' cpu ' + [int]$p.CPU + ' s, ' + [int]($p.WorkingSet64 / 1048576) + ' Mo') }
           }
           Start-Sleep -Seconds 60
+          Passer 'vraie tache'
+          Passer 'tache simple' 'SondeAgent'
           Defender
           exit 0
       - uses: actions/upload-artifact@v4
@@ -319,15 +345,18 @@ jobs:
               foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Quoi + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
               return $s
           }
-          function Passer([string]$Titre) {
+          function Passer([string]$Titre, [string]$Tache = 'Sentinelle XDR - Etat du PC') {
               if ($env:CAS -ne 'agent') { Dire ('temoin : attente de 20 s a la place de ' + $Titre); Start-Sleep -Seconds 20; return }
+              $attente = [System.Diagnostics.Stopwatch]::StartNew()
+              while (@(267009, 267011, 267045) -contains (Get-ScheduledTaskInfo -TaskName $Tache).LastTaskResult -and $attente.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Milliseconds 200 }
+              if ($attente.Elapsed.TotalSeconds -gt 1) { Dire ('un passage etait en cours : attente de ' + $attente.Elapsed.TotalSeconds.ToString('0.0') + ' s') }
               [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
               Remove-Item $trace -ErrorAction SilentlyContinue
               $av = Temps-Processus 'MsMpEng.exe'
               $chrono = [System.Diagnostics.Stopwatch]::StartNew()
               $t = [DateTime]::Now
-              Start-ScheduledTask -TaskName 'SondeAgent'
-              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+              Start-ScheduledTask -TaskName $Tache
+              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName $Tache).LastTaskResult } while ((@(267009, 267011, 267045) -contains $r -or ([System.IO.File]::ReadAllText($memoire) -match '"essai": 0,')) -and $chrono.Elapsed.TotalSeconds -lt 120)
               Dire ('## ' + $Titre + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
               if (Test-Path $trace) { Dire ("trace`r`n" + [System.IO.File]::ReadAllText($trace)) }
           }
@@ -340,8 +369,8 @@ jobs:
               Dire ('memoire libre ' + [int]($o.FreePhysicalMemory / 1024) + ' Mo sur ' + [int]($o.TotalVisibleMemorySize / 1024))
               foreach ($p in @(Get-Process | Sort-Object CPU -Descending | Select-Object -First 8)) { Dire ('processus ' + $p.ProcessName + ' cpu ' + [int]$p.CPU + ' s, ' + [int]($p.WorkingSet64 / 1048576) + ' Mo') }
           }
-          Start-Sleep -Seconds 120
-          Passer 'agent 4'
+          Start-Sleep -Seconds 180
+          Passer 'vraie tache'
           Defender
           exit 0
       - uses: actions/upload-artifact@v4
@@ -367,15 +396,18 @@ jobs:
               foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Quoi + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
               return $s
           }
-          function Passer([string]$Titre) {
+          function Passer([string]$Titre, [string]$Tache = 'Sentinelle XDR - Etat du PC') {
               if ($env:CAS -ne 'agent') { Dire ('temoin : attente de 20 s a la place de ' + $Titre); Start-Sleep -Seconds 20; return }
+              $attente = [System.Diagnostics.Stopwatch]::StartNew()
+              while (@(267009, 267011, 267045) -contains (Get-ScheduledTaskInfo -TaskName $Tache).LastTaskResult -and $attente.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Milliseconds 200 }
+              if ($attente.Elapsed.TotalSeconds -gt 1) { Dire ('un passage etait en cours : attente de ' + $attente.Elapsed.TotalSeconds.ToString('0.0') + ' s') }
               [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
               Remove-Item $trace -ErrorAction SilentlyContinue
               $av = Temps-Processus 'MsMpEng.exe'
               $chrono = [System.Diagnostics.Stopwatch]::StartNew()
               $t = [DateTime]::Now
-              Start-ScheduledTask -TaskName 'SondeAgent'
-              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+              Start-ScheduledTask -TaskName $Tache
+              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName $Tache).LastTaskResult } while ((@(267009, 267011, 267045) -contains $r -or ([System.IO.File]::ReadAllText($memoire) -match '"essai": 0,')) -and $chrono.Elapsed.TotalSeconds -lt 120)
               Dire ('## ' + $Titre + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
               if (Test-Path $trace) { Dire ("trace`r`n" + [System.IO.File]::ReadAllText($trace)) }
           }
@@ -388,8 +420,8 @@ jobs:
               Dire ('memoire libre ' + [int]($o.FreePhysicalMemory / 1024) + ' Mo sur ' + [int]($o.TotalVisibleMemorySize / 1024))
               foreach ($p in @(Get-Process | Sort-Object CPU -Descending | Select-Object -First 8)) { Dire ('processus ' + $p.ProcessName + ' cpu ' + [int]$p.CPU + ' s, ' + [int]($p.WorkingSet64 / 1048576) + ' Mo') }
           }
-          Start-Sleep -Seconds 180
-          Passer 'agent 5'
+          Start-Sleep -Seconds 240
+          Passer 'vraie tache'
           Defender
           exit 0
       - uses: actions/upload-artifact@v4
