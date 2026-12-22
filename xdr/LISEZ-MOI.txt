@@ -1,8 +1,8 @@
-﻿SENTINELLE XDR 1.5.0 - Version ZIP : installation du SERVEUR
+﻿SENTINELLE XDR 1.5.1 - Version ZIP : installation du SERVEUR
 =====================================================================
 
 PLUS SIMPLE : LE FICHIER .EXE
-   Sentinelle-XDR-Setup-1.5.0.exe fait la même chose avec un assistant, et
+   Sentinelle-XDR-Setup-1.5.1.exe fait la même chose avec un assistant, et
    sert aussi pour les autres PC de la maison : un raccourci vers la console
    et, si vous le voulez, un agent qui suit leur antivirus, leur pare-feu et
    leurs mises à jour.

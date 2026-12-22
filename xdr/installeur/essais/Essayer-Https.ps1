@@ -133,6 +133,7 @@ Open-Assistant $setup
 Verifier 'serveur trouvé, code annoncé' ($null -ne (Wait-Texte '^Trouvé : [\s\S]*Le code de son certificat sera demandé')); Save-Photo '01-adresse'
 [void](Push-Bouton '^Suivant')
 Verifier 'page du code' ($null -ne (Wait-Texte '^Code du certificat$')); Save-Photo '02-code'
+Set-Champ '2B69-046D-535B-A2F7'; Save-Photo '02-code-saisi' # code d'exemple du tutoriel, jamais envoyé
 Set-Champ $codeFaux; [void](Push-Bouton '^Installer')
 Verifier 'code faux : refusé, rien n''est installé' ($null -ne (Wait-Texte '^Ce code ne correspond pas' 60) -and -not (Test-Path $programme)); Save-Photo '03-code-faux'
 [void](Push-Bouton '^OK$'); Set-Champ ''; [void](Push-Bouton '^Installer')

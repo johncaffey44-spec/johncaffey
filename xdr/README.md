@@ -53,7 +53,7 @@ Tableau de bord **local** pour surveiller et protéger le réseau d'une **Freebo
 
 ![L'installateur : rôle du PC, puis liste des changements](docs/captures/installateur.png)
 
-`Sentinelle-XDR-Setup-1.5.0.exe` demande d'abord le rôle du PC :
+`Sentinelle-XDR-Setup-1.5.1.exe` demande d'abord le rôle du PC :
 
 | Rôle | Sur quels PC | Ce qu'il installe |
 |---|---|---|
@@ -82,7 +82,7 @@ Si le **contrôle intelligent des applications** est activé sur un PC (Sécurit
 **Installation silencieuse** (invite de commandes administrateur) :
 
 ```bash
-Sentinelle-XDR-Setup-1.5.0.exe /S /MODE=poste /SERVEUR=http://ADRESSE-DU-PC/xdr/ /CODE=1A2B-3C4D-5E6F-7081
+Sentinelle-XDR-Setup-1.5.1.exe /S /MODE=poste /SERVEUR=http://ADRESSE-DU-PC/xdr/ /CODE=1A2B-3C4D-5E6F-7081
 ```
 
 | Option | Effet |
@@ -220,8 +220,8 @@ Sans HTTPS, votre mot de passe traverse le réseau de la maison en clair : un ap
 | Appareil | À faire |
 |---|---|
 | **PC Windows** | lancez le `.exe`, « Poste de consultation », et saisissez le code du certificat |
-| **iPhone, iPad** | ouvrez `http://ADRESSE-DU-PC/xdr/` dans Safari et suivez les étapes affichées |
-| **Android** | même adresse, dans le navigateur. Comparez bien le code : Chrome y ignore les limites du certificat (voir plus bas). Android affichera ensuite « Il est possible que le réseau soit surveillé » : c'est normal, il signale ainsi tout certificat ajouté à la main |
+| **iPhone, iPad** | ouvrez `http://ADRESSE-DU-PC/xdr/` dans Safari et suivez les étapes affichées, d'une traite : un profil téléchargé s'efface s'il n'est pas installé dans les 8 minutes |
+| **Android** | même adresse, dans le navigateur. Comparez bien le code : Chrome y ignore les limites du certificat (voir plus bas). Android affichera ensuite « Il est possible que le réseau soit surveillé » ou « Autorité de certification installée » : c'est normal, il signale ainsi tout certificat ajouté à la main |
 | **Mac, Linux** | même adresse : la page donne les étapes |
 | **Appareil de passage** | n'installez rien, acceptez l'avertissement du navigateur : la connexion est chiffrée, mais rien ne prouve qu'elle mène à votre serveur |
 
@@ -274,7 +274,7 @@ La Freebox coupe Internet **par profil**. Créez vos profils dans Freebox OS (Co
 
 Une box ne sait pas si l'antivirus d'un PC est coupé. L'**agent** de Sentinelle le lit sur place et l'envoie à la console.
 
-1. **Le serveur d'abord** : lancez `Sentinelle-XDR-Setup-1.5.0.exe` sur le PC serveur. Une console plus ancienne ne sait pas recevoir l'état des PC.
+1. **Le serveur d'abord** : lancez `Sentinelle-XDR-Setup-1.5.1.exe` sur le PC serveur. Une console plus ancienne ne sait pas recevoir l'état des PC.
 2. **Sur chaque PC**, lancez le même fichier et laissez cochée la case « Envoyer l'état de ce PC à la console ». La dernière page affiche un code, par exemple `K7PD-3MQX`.
 3. **Dans la console** : **Mes PC** › comparez le code › **Accepter**. Un code différent ? Ce n'est pas votre PC : *Refuser*.
 4. **Prévenez les personnes qui se servent du PC.** Elles peuvent tout vérifier : menu Démarrer › **« État envoyé à Sentinelle »** montre mot pour mot le dernier envoi.

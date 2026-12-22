@@ -515,16 +515,16 @@
         ['Ouvrez la console par son raccourci', '« Sentinelle XDR », dans le menu Démarrer ou sur le Bureau.'],
       ],
       ios: [
-        ['Téléchargez le certificat', 'Dans Safari : touchez ce bouton, puis « Autoriser ».', download],
-        ['Vérifiez-le, puis installez-le', `Réglages › « Profil téléchargé » › « Plus de détails » › touchez le certificat. Son empreinte SHA-256, tout en bas, doit commencer par ${code}. Sinon, ne l'installez pas.`],
+        ['Téléchargez le certificat', 'Dans Safari : touchez ce bouton, puis « Autoriser ». Enchaînez avec l\'étape 2 : l\'appareil efface au bout de 8 minutes un profil qui n\'est pas installé.', download],
+        ['Vérifiez-le, puis installez-le', `Réglages › « Profil téléchargé » › « Plus de détails » › touchez le certificat. Son empreinte SHA-256, tout en bas, doit commencer par ${code}. Si c'est le cas, revenez en arrière et touchez « Installer », en haut à droite. Sinon, ne l'installez pas.`],
         ['Activez la confiance', 'Réglages › Général › Informations › Réglages des certificats › activez « Sentinelle XDR ».'],
         back,
       ],
       android: [
         ['Téléchargez le certificat', 'Si le navigateur hésite, choisissez « Conserver » : la vérification se fait à l\'étape 3.', download],
-        ['Installez-le', 'Paramètres › Sécurité et confidentialité › Autres paramètres de sécurité › Chiffrement et identifiants › Installer un certificat › Certificat CA. Les noms changent selon la marque : cherchez « certificat » dans les Paramètres.'],
-        ['Vérifiez-le', `Au même endroit : Certificats de confiance › Utilisateur › « Sentinelle XDR ». Son empreinte SHA-256 doit commencer par ${code}. Sinon, supprimez-le aussitôt.`],
-        [back[0], back[1] + ' Android affichera désormais « Il est possible que le réseau soit surveillé » : c\'est normal, il signale ainsi tout certificat ajouté à la main.'],
+        ['Installez-le', 'Paramètres › Sécurité et confidentialité › Autres paramètres de sécurité › Chiffrement et identifiants › Installer un certificat › Certificat CA › « Installer quand même », puis choisissez le fichier « Sentinelle-XDR ». Les noms changent selon la marque : cherchez « certificat » dans les Paramètres.'],
+        ['Vérifiez-le', `Au même endroit : Identifiants de confiance (Samsung : Afficher les certificats de sécurité) › Utilisateur › « Sentinelle XDR ». Son empreinte SHA-256 doit commencer par ${code}. Sinon, désinstallez-le aussitôt.`],
+        [back[0], back[1] + ' Android affichera désormais « Il est possible que le réseau soit surveillé » ou « Autorité de certification installée » : c\'est normal, il signale ainsi tout certificat ajouté à la main.'],
       ],
       autre: [
         ['Téléchargez le certificat', 'C\'est un fichier public : il ne contient aucun secret.', download],
