@@ -1,0 +1,120 @@
+# Essai provisoire, à retirer : un abonnement du Planificateur de tâches survit-il à une mise à jour de Microsoft Defender ?
+name: Essai provisoire – abonnement au journal de Defender
+on:
+  push:
+    paths:
+      - ".github/workflows/essai-abonnement.yml"
+permissions:
+  contents: read
+jobs:
+  essai:
+    name: Abonnement sur ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-latest, windows-11-arm, windows-2022]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 25
+    steps:
+      - shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $canal = 'Microsoft-Windows-Windows Defender/Operational'
+          $debut = Get-Date
+          New-Item -ItemType Directory 'C:\essai' -Force | Out-Null
+          icacls.exe 'C:\essai' /grant '*S-1-5-19:(OI)(CI)M' | Out-Null
+          function Dire([string]$Texte) { Write-Host ((Get-Date).ToString('HH:mm:ss') + '  ' + $Texte) }
+          function Version { try { $m = Get-MpComputerStatus -ErrorAction Stop; return ($m.AMProductVersion + ' / service ' + $m.AMServiceVersion + ' / definitions ' + $m.AntivirusSignatureVersion) } catch { return ('? ' + $_.Exception.Message) } }
+          function Definir([string]$Nom, [string]$Requete) {
+              $xml = '<?xml version="1.0" encoding="UTF-16"?><Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers><EventTrigger><Enabled>true</Enabled><Subscription>' +
+                  [System.Security.SecurityElement]::Escape($Requete) + '</Subscription></EventTrigger></Triggers><Principals><Principal id="Author"><UserId>S-1-5-19</UserId><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>' +
+                  '<Settings><MultipleInstancesPolicy>Queue</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><Enabled>true</Enabled></Settings>' +
+                  '<Actions Context="Author"><Exec><Command>C:\Windows\System32\cmd.exe</Command><Arguments>/c echo x&gt;&gt;C:\essai\' + $Nom + '.txt</Arguments></Exec></Actions></Task>'
+              Register-ScheduledTask -TaskName $Nom -Xml $xml -Force | Out-Null
+          }
+          $simple = '<QueryList><Query Id="0" Path="' + $canal + '"><Select Path="' + $canal + '">*[System[(EventID=5007)]]</Select></Query></QueryList>'
+          $pareFeu = 'Microsoft-Windows-Windows Firewall With Advanced Security/Firewall'
+          $double = '<QueryList><Query Id="0"><Select Path="' + $canal + '">*[System[(EventID=5007)]]</Select><Select Path="' + $pareFeu + '">*[System[(EventID=2003 or EventID=2082)]]</Select></Query></QueryList>'
+          $noms = @('T1-intacte', 'T2-enable', 'T3-disable-enable', 'T4-reenregistree', 'T5-deux-journaux')
+          function Compter { return (@($noms | ForEach-Object { $f = 'C:\essai\' + $_ + '.txt'; $_ + '=' + $(if (Test-Path $f) { @(Get-Content $f).Count } else { 0 }) }) -join '  ') }
+          $script:n = 0
+          function Provoquer([string]$Quand) {
+              $script:n++
+              $avant = Get-Date
+              try { Add-MpPreference -ExclusionPath ('C:\essai-exclusion-' + $script:n) -ErrorAction Stop } catch { Dire ('evenement impossible : ' + $_.Exception.Message) }
+              Start-Sleep -Seconds 12
+              $vus = @(Get-WinEvent -FilterHashtable @{ LogName = $canal; Id = 5007; StartTime = $avant.AddSeconds(-1) } -ErrorAction SilentlyContinue).Count
+              Dire ('[' + $Quand + '] evenements 5007 ecrits : ' + $vus + ' ; lancements : ' + (Compter))
+          }
+          function Reparer {
+              schtasks.exe /Change /TN 'T2-enable' /ENABLE | ForEach-Object { Dire ('  schtasks : ' + $_) }
+              Disable-ScheduledTask -TaskName 'T3-disable-enable' | Out-Null; Enable-ScheduledTask -TaskName 'T3-disable-enable' | Out-Null
+              Definir 'T4-reenregistree' $simple
+          }
+          function Journaux([datetime]$Depuis, [string]$Titre) {
+              Write-Host ('--- ' + $Titre)
+              foreach ($j in @('System', 'Application', 'Setup', 'Microsoft-Windows-TaskScheduler/Operational', $canal)) {
+                  $e = @(Get-WinEvent -FilterHashtable @{ LogName = $j; StartTime = $Depuis } -ErrorAction SilentlyContinue | Sort-Object TimeCreated)
+                  Write-Host ('   ' + $j + ' : ' + $e.Count)
+                  foreach ($x in @($e | Where-Object { $j -ne 'Microsoft-Windows-TaskScheduler/Operational' -or $_.Level -le 3 -or $_.Message -match 'T1-intacte' } | Select-Object -First 60)) {
+                      Write-Host ('      ' + $x.TimeCreated.ToString('HH:mm:ss') + ' ' + $x.ProviderName + ' ' + $x.Id + ' ' + (([string]$x.Message -replace '\s+', ' ') + (' ' * 190)).Substring(0, 190).TrimEnd())
+                  }
+              }
+          }
+
+          $os = Get-CimInstance Win32_OperatingSystem
+          Dire ($os.Caption + ' ' + $os.Version + ' ' + $env:PROCESSOR_ARCHITECTURE)
+          Dire ('Defender au depart : ' + (Version))
+          Remove-MpPreference -ExclusionPath 'C:\', 'D:\' -ErrorAction SilentlyContinue
+          wevtutil.exe sl 'Microsoft-Windows-TaskScheduler/Operational' /e:true
+          foreach ($t in $noms) { Definir $t $(if ($t -like 'T5*') { $double } else { $simple }) }
+          Start-Sleep -Seconds 3
+          Provoquer 'avant tout changement'
+
+          Write-Host ''; Dire '1. Journal desactive puis reactive (imitation simple)'
+          $repere = Get-Date
+          wevtutil.exe sl $canal /e:false; Start-Sleep -Seconds 2; wevtutil.exe sl $canal /e:true; Start-Sleep -Seconds 3
+          Provoquer 'apres desactivation et reactivation'
+          Reparer; Start-Sleep -Seconds 2
+          Provoquer 'apres les remedes'
+          Journaux $repere 'imitation simple'
+          foreach ($t in $noms) { Definir $t $(if ($t -like 'T5*') { $double } else { $simple }) } # tout le monde repart a neuf
+          Start-Sleep -Seconds 3
+          Provoquer 'tout reenregistre'
+
+          Write-Host ''; Dire '2. Vraie mise a jour du programme Defender'
+          $repere = Get-Date
+          $depart = Version
+          $limite = (Get-Date).AddSeconds(300)
+          do {
+              $maj = Update-MpSignature -AsJob
+              if ($null -eq (Wait-Job $maj -Timeout 200)) { Dire 'mise a jour : toujours en cours' } else { try { Receive-Job $maj -ErrorAction Stop | Out-Null; Dire 'mise a jour : terminee' } catch { Dire ('mise a jour : ' + $_.Exception.Message) } }
+              Start-Sleep -Seconds 10
+              $v = Version
+              Dire ('Defender : ' + $v)
+          } while (($v.StartsWith('?') -or $v.Split(' ')[0] -eq $depart.Split(' ')[0]) -and (Get-Date) -lt $limite)
+          Start-Sleep -Seconds 15
+          Provoquer 'apres la mise a jour'
+          Start-Sleep -Seconds 45
+          Provoquer 'une minute plus tard'
+          Reparer; Start-Sleep -Seconds 2
+          Provoquer 'apres les remedes'
+          Journaux $repere 'vraie mise a jour'
+
+          Write-Host ''; Dire '3. Retour au programme precedent (MpCmdRun -RevertPlatform)'
+          foreach ($t in $noms) { Definir $t $(if ($t -like 'T5*') { $double } else { $simple }) }
+          Start-Sleep -Seconds 3
+          Provoquer 'tout reenregistre'
+          $repere = Get-Date
+          $mp = Join-Path (Split-Path (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\WinDefend').ImagePath.Trim('"')) 'MpCmdRun.exe'
+          Dire $mp
+          & $mp -RevertPlatform 2>&1 | ForEach-Object { Dire ('  ' + $_) }
+          Start-Sleep -Seconds 25
+          Dire ('Defender : ' + (Version))
+          Provoquer 'apres le retour'
+          Reparer; Start-Sleep -Seconds 2
+          Provoquer 'apres les remedes'
+          Journaux $repere 'retour au programme precedent'
+          Dire ('fin, ' + [int]((Get-Date) - $debut).TotalSeconds + ' s')
+          exit 0
