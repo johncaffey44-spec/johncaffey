@@ -26,95 +26,95 @@ jobs:
           icacls.exe 'C:\essai' /grant '*S-1-5-19:(OI)(CI)M' | Out-Null
           function Dire([string]$Texte) { Write-Host ((Get-Date).ToString('HH:mm:ss') + '  ' + $Texte) }
           function Version { try { return (Get-MpComputerStatus -ErrorAction Stop).AMProductVersion } catch { return ('? ' + $_.Exception.Message) } }
-          $agent = 'Essai - Etat du PC'
-          $reveil = 'Essai - Reveil'
+          $ta = 'Essai - Agent A'; $tb = 'Essai - Agent B'; $ra = 'Essai - Reveil A'; $rb = 'Essai - Reveil B'
           $requete = '<QueryList><Query Id="0" Path="' + $canal + '"><Select Path="' + $canal + '">*[System[(EventID=5007)]]</Select></Query></QueryList>'
-          $maj = '<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[Provider[@Name=''Microsoft-Windows-WindowsUpdateClient''] and (EventID=19)]]</Select></Query></QueryList>'
-          $quart = (Get-Date).AddMinutes(15).ToString('s')
-          $xmlAgent = '<?xml version="1.0" encoding="UTF-16"?><Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><RegistrationInfo><Author>Essai</Author></RegistrationInfo><Triggers><BootTrigger><Enabled>true</Enabled><Delay>PT3M</Delay></BootTrigger>' +
-              '<TimeTrigger><Repetition><Interval>PT15M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>' + $quart + '</StartBoundary><Enabled>true</Enabled></TimeTrigger>' +
-              '<EventTrigger><Enabled>true</Enabled><Subscription>' + [System.Security.SecurityElement]::Escape($requete) + '</Subscription></EventTrigger></Triggers><Principals><Principal id="Author"><UserId>S-1-5-19</UserId><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>' +
-              '<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT5M</ExecutionTimeLimit><Enabled>true</Enabled></Settings>' +
-              '<Actions Context="Author"><Exec><Command>C:\Windows\System32\cmd.exe</Command><Arguments>/c echo x&gt;&gt;C:\essai\debut.txt &amp; ping -n 6 127.0.0.1 &gt;nul &amp; echo x&gt;&gt;C:\essai\fin.txt &amp; exit 10</Arguments></Exec></Actions></Task>'
-          $xmlReveil = '<?xml version="1.0" encoding="UTF-16"?><Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><RegistrationInfo><Author>Essai</Author></RegistrationInfo><Triggers>' +
-              '<EventTrigger><Enabled>true</Enabled><Subscription>' + [System.Security.SecurityElement]::Escape($maj) + '</Subscription><Delay>PT15S</Delay></EventTrigger>' +
-              '<CalendarTrigger><StartBoundary>2026-01-01T12:50:00</StartBoundary><Enabled>true</Enabled><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger></Triggers>' +
-              '<Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>' +
-              '<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT1M</ExecutionTimeLimit><Enabled>true</Enabled></Settings>' +
-              '<Actions Context="Author"><Exec><Command>C:\Windows\System32\schtasks.exe</Command><Arguments>/Create /F /TN "' + $agent + '" /XML "C:\Windows\System32\Tasks\' + $agent + '"</Arguments></Exec></Actions></Task>'
-          function Nombre([string]$Fichier) { if (Test-Path $Fichier) { return @(Get-Content $Fichier).Count } else { return 0 } }
+          $maj = '<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[Provider[@Name="Microsoft-Windows-WindowsUpdateClient"] and (EventID=19)]]</Select></Query></QueryList>'
+          $reglages = '<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable>'
+          function Definir([string]$Nom, [string]$Declencheurs, [string]$Compte, [string]$Programme, [string]$Arguments) {
+              $xml = '<?xml version="1.0" encoding="UTF-16"?><Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><RegistrationInfo><Author>Essai</Author><Description>Essai</Description></RegistrationInfo><Triggers>' + $Declencheurs +
+                  '</Triggers><Principals><Principal id="Author"><UserId>' + $Compte + '</UserId><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Settings>' + $reglages + '<ExecutionTimeLimit>PT5M</ExecutionTimeLimit><Priority>7</Priority><Enabled>true</Enabled></Settings>' +
+                  '<Actions Context="Author"><Exec><Command>' + $Programme + '</Command><Arguments>' + [System.Security.SecurityElement]::Escape($Arguments) + '</Arguments></Exec></Actions></Task>'
+              Register-ScheduledTask -TaskName $Nom -Xml $xml -Force | Out-Null
+          }
+          function Evenement([string]$Question, [string]$Delai) { return '<EventTrigger><Enabled>true</Enabled><Subscription>' + [System.Security.SecurityElement]::Escape($Question) + '</Subscription><Delay>' + $Delai + '</Delay></EventTrigger>' }
+          $quart = '<BootTrigger><Enabled>true</Enabled><Delay>PT3M</Delay></BootTrigger><TimeTrigger><Repetition><Interval>PT15M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>' + (Get-Date).AddMinutes(15).ToString('s') + '</StartBoundary><Enabled>true</Enabled></TimeTrigger>'
+          $sys = [Environment]::SystemDirectory
+          Definir $ta ($quart + (Evenement $requete 'PT1S')) 'S-1-5-19' ($sys + '\cmd.exe') '/c echo x>>C:\essai\A.txt & ping -n 6 127.0.0.1 >nul & echo x>>C:\essai\A-fin.txt & exit 10'
+          Definir $tb ($quart + (Evenement $requete 'PT1S')) 'S-1-5-19' ($sys + '\cmd.exe') '/c echo x>>C:\essai\B.txt & ping -n 6 127.0.0.1 >nul & echo x>>C:\essai\B-fin.txt & exit 10'
+          Definir $ra (Evenement $maj 'PT15S') 'S-1-5-18' ($sys + '\schtasks.exe') ('/Change /TN "' + $ta + '" /RU S-1-5-19')
+          Definir $rb (Evenement $maj 'PT15S') 'S-1-5-18' ($sys + '\WindowsPowerShell\v1.0\powershell.exe') ('-NoLogo -NoProfile -NonInteractive -Command "Get-ScheduledTask -TaskName ''' + $tb + ''' -ErrorAction Stop | Set-ScheduledTask -ErrorAction Stop"')
+          function Nombre([string]$Nom) { $f = 'C:\essai\' + $Nom + '.txt'; if (Test-Path $f) { return @(Get-Content $f).Count } else { return 0 } }
           $script:n = 0
           function Provoquer([string]$Quand) {
-              $script:n++; $avant = Get-Date; $d = Nombre 'C:\essai\debut.txt'
-              for ($i = 0; $i -lt 20; $i++) { try { Add-MpPreference -ExclusionPath ('C:\essai-exclusion-' + $script:n) -ErrorAction Stop; break } catch { Start-Sleep -Seconds 3 } } # Defender redemarre
+              $script:n++; $a = Nombre 'A'; $b = Nombre 'B'
+              for ($i = 0; $i -lt 20; $i++) { try { Add-MpPreference -ExclusionPath ('C:\essai-exclusion-' + $script:n) -ErrorAction Stop; break } catch { Start-Sleep -Seconds 3 } }
               $avant = Get-Date
-              Start-Sleep -Seconds 14
+              Start-Sleep -Seconds 15
               $vus = @(Get-WinEvent -FilterHashtable @{ LogName = $canal; Id = 5007; StartTime = $avant.AddSeconds(-2) } -ErrorAction SilentlyContinue).Count
-              Dire ('[' + $Quand + '] evenements : ' + $vus + ' ; reaction : ' + $(if ((Nombre 'C:\essai\debut.txt') -gt $d) { 'OUI' } else { 'NON' }) + ' (debuts ' + (Nombre 'C:\essai\debut.txt') + ', fins ' + (Nombre 'C:\essai\fin.txt') + ')')
+              Dire ('[' + $Quand + '] evenements ' + $vus + ' ; A (schtasks) : ' + $(if ((Nombre 'A') -gt $a) { 'OUI' } else { 'NON' }) + ' ; B (PowerShell) : ' + $(if ((Nombre 'B') -gt $b) { 'OUI' } else { 'NON' }))
           }
           function Etat([string]$Nom) {
-              $t = Get-ScheduledTask -TaskName $Nom; $i = Get-ScheduledTaskInfo -TaskName $Nom
-              Dire ('  ' + $Nom + ' : ' + $t.State + ', compte ' + $t.Principal.UserId + ', dernier passage ' + $i.LastRunTime + ', resultat ' + $i.LastTaskResult + ', prochain ' + $i.NextRunTime + ', manques ' + $i.NumberOfMissedRuns)
+              $t = Get-ScheduledTask -TaskName $Nom -ErrorAction SilentlyContinue; if ($null -eq $t) { Dire ('  ' + $Nom + ' : absente'); return }
+              $i = Get-ScheduledTaskInfo -TaskName $Nom
+              Dire ('  ' + $Nom + ' : ' + $t.State + ', compte ' + $t.Principal.UserId + ' ' + $t.Principal.LogonType + ' ' + $t.Principal.RunLevel + ', dernier passage ' + $i.LastRunTime.ToString('HH:mm:ss') + ', resultat ' + $i.LastTaskResult + ', prochain ' + $i.NextRunTime)
           }
-          function Droits { $s = New-Object -ComObject Schedule.Service; $s.Connect(); return $s.GetFolder('\').GetTask($agent).GetSecurityDescriptor(4) }
-          function Reveiller { Start-ScheduledTask -TaskName $reveil; Start-Sleep -Seconds 4; Etat $reveil }
+          function Droits([string]$Nom) { $s = New-Object -ComObject Schedule.Service; $s.Connect(); return $s.GetFolder('\').GetTask($Nom).GetSecurityDescriptor(4) }
+          function Reveiller { Start-ScheduledTask -TaskName $ra; Start-ScheduledTask -TaskName $rb; Start-Sleep -Seconds 8; Etat $ra; Etat $rb }
+          function Revenir { $mp = Join-Path (Split-Path (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\WinDefend').ImagePath.Trim('"')) 'MpCmdRun.exe'; & $mp -RevertPlatform 2>&1 | ForEach-Object { Dire ('  ' + $_) }; Start-Sleep -Seconds 20; Dire ('Defender ' + (Version)) }
+          function Mettre-AJour {
+              $depart = Version; $limite = (Get-Date).AddSeconds(240)
+              do {
+                  $t = Update-MpSignature -AsJob
+                  if ($null -eq (Wait-Job $t -Timeout 200)) { Dire 'mise a jour : toujours en cours' } else { try { Receive-Job $t -ErrorAction Stop | Out-Null; Dire 'mise a jour : terminee' } catch { Dire ('mise a jour : ' + $_.Exception.Message) } }
+                  Start-Sleep -Seconds 8; $v = Version; Dire ('Defender ' + $v)
+              } while (($v.StartsWith('?') -or $v -eq $depart) -and (Get-Date) -lt $limite)
+          }
 
           $os = Get-CimInstance Win32_OperatingSystem
           Dire ($os.Caption + ' ' + $os.Version + ' ' + $env:PROCESSOR_ARCHITECTURE + ' ; Defender ' + (Version))
+          Dire 'Qui peut creer un fichier dans le dossier des taches ?'
+          icacls.exe ($sys + '\Tasks') | ForEach-Object { Write-Host ('      ' + $_) }
           Remove-MpPreference -ExclusionPath 'C:\', 'D:\' -ErrorAction SilentlyContinue
           Set-MpPreference -DisableRealtimeMonitoring $false
-          Register-ScheduledTask -TaskName $agent -Xml $xmlAgent -Force | Out-Null
-          Register-ScheduledTask -TaskName $reveil -Xml $xmlReveil -Force | Out-Null
-          Start-Sleep -Seconds 3
           Provoquer 'depart'
-          Etat $agent
-          $xml1 = Export-ScheduledTask -TaskName $agent; $droits1 = Droits
-          Dire ('droits : ' + $droits1)
+          $xa = Export-ScheduledTask -TaskName $ta; $xb = Export-ScheduledTask -TaskName $tb; $da = Droits $ta; $db = Droits $tb
 
-          Write-Host ''; Dire '1. Reenregistrement au repos'
-          Reveiller; Etat $agent
-          $xml2 = Export-ScheduledTask -TaskName $agent; $droits2 = Droits
-          Dire ('definition identique : ' + ($xml1 -eq $xml2) + ' ; droits identiques : ' + ($droits1 -eq $droits2))
-          if ($xml1 -ne $xml2) { Write-Host $xml1; Write-Host '-----'; Write-Host $xml2 }
-          Provoquer 'apres reenregistrement au repos'
+          Write-Host ''; Dire '1. Reveil au repos'
+          Etat $ta; Etat $tb; Reveiller; Etat $ta; Etat $tb
+          $xa2 = Export-ScheduledTask -TaskName $ta; $xb2 = Export-ScheduledTask -TaskName $tb
+          Dire ('A : definition identique ' + ($xa -eq $xa2) + ', droits identiques ' + ($da -eq (Droits $ta)) + ' ; B : definition identique ' + ($xb -eq $xb2) + ', droits identiques ' + ($db -eq (Droits $tb)))
+          if ($xa -ne $xa2) { Write-Host '--- A avant'; Write-Host $xa; Write-Host '--- A apres'; Write-Host $xa2 }
+          if ($xb -ne $xb2) { Write-Host '--- B avant'; Write-Host $xb; Write-Host '--- B apres'; Write-Host $xb2 }
+          Provoquer 'apres un reveil au repos'
 
-          Write-Host ''; Dire '2. Reenregistrement pendant un passage'
-          $d = Nombre 'C:\essai\debut.txt'; $f = Nombre 'C:\essai\fin.txt'
-          Start-ScheduledTask -TaskName $agent; Start-Sleep -Seconds 2
-          Reveiller
-          Start-Sleep -Seconds 8
-          Dire ('passage commence : ' + ((Nombre 'C:\essai\debut.txt') -gt $d) + ' ; arrive au bout : ' + ((Nombre 'C:\essai\fin.txt') -gt $f)); Etat $agent
-          Provoquer 'apres reenregistrement pendant un passage'
+          Write-Host ''; Dire '2. Reveil pendant un passage'
+          $a = Nombre 'A-fin'; $b = Nombre 'B-fin'
+          Start-ScheduledTask -TaskName $ta; Start-ScheduledTask -TaskName $tb; Start-Sleep -Seconds 1; Reveiller; Start-Sleep -Seconds 4
+          Dire ('passages arrives au bout : A ' + ((Nombre 'A-fin') -gt $a) + ', B ' + ((Nombre 'B-fin') -gt $b))
 
-          Write-Host ''; Dire '3. Tache desactivee par l utilisateur : elle doit le rester'
-          Disable-ScheduledTask -TaskName $agent | Out-Null; Reveiller; Etat $agent
-          Enable-ScheduledTask -TaskName $agent | Out-Null
-
-          Write-Host ''; Dire '4. Vraie mise a jour du programme Defender, sans rien toucher'
-          $depart = Version; $repere = Get-Date; $limite = (Get-Date).AddSeconds(240)
-          do {
-              $t = Update-MpSignature -AsJob
-              if ($null -eq (Wait-Job $t -Timeout 200)) { Dire 'mise a jour : toujours en cours' } else { try { Receive-Job $t -ErrorAction Stop | Out-Null; Dire 'mise a jour : terminee' } catch { Dire ('mise a jour : ' + $_.Exception.Message) } }
-              Start-Sleep -Seconds 8; $v = Version; Dire ('Defender ' + $v)
-          } while (($v.StartsWith('?') -or $v -eq $depart) -and (Get-Date) -lt $limite)
+          Write-Host ''; Dire '3. Vraie mise a jour, sans rien toucher'
+          Mettre-AJour
           Provoquer 'juste apres la mise a jour'
-          Start-Sleep -Seconds 25
-          Etat $reveil; Etat $agent
+          Start-Sleep -Seconds 25; Etat $ra; Etat $rb
           Provoquer 'apres le reveil automatique'
-          foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WindowsUpdateClient'; Id = 19; StartTime = $repere } -ErrorAction SilentlyContinue)) { Dire ('  19 a ' + $e.TimeCreated.ToString('HH:mm:ss') + ' : ' + ([string]$e.Message).Substring(0, 150)) }
 
-          Write-Host ''; Dire '5. Retour au programme precedent : rien dans le journal de Windows Update'
-          $mp = Join-Path (Split-Path (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\WinDefend').ImagePath.Trim('"')) 'MpCmdRun.exe'
-          & $mp -RevertPlatform 2>&1 | ForEach-Object { Dire ('  ' + $_) }
-          Start-Sleep -Seconds 20; Dire ('Defender ' + (Version))
+          Write-Host ''; Dire '4. Retour, puis nouvelle mise a jour (scenario de l essai permanent)'
+          Revenir
           Provoquer 'apres le retour'
-          Reveiller
-          Provoquer 'apres le reveil lance a la main'
+          $repere = Get-Date
+          Mettre-AJour
+          Start-Sleep -Seconds 40; Etat $ra; Etat $rb
+          Provoquer 'apres le reveil automatique'
+          foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WindowsUpdateClient'; Id = 19; StartTime = $repere } -ErrorAction SilentlyContinue)) { Dire ('  19 a ' + $e.TimeCreated.ToString('HH:mm:ss') + ' : ' + ([string]$e.Message).Substring(80, 90)) }
 
-          Write-Host ''; Dire '6. Tache de l agent retiree : le reveil ne doit rien recreer'
-          Unregister-ScheduledTask -TaskName $agent -Confirm:$false
-          Reveiller
-          Dire ('recreee : ' + ($null -ne (Get-ScheduledTask -TaskName $agent -ErrorAction SilentlyContinue)))
-          foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = $canal; Id = 1116, 1117; StartTime = $debut } -ErrorAction SilentlyContinue)) { Dire ('  Defender signale : ' + ([string]$e.Message -replace '\s+', ' ').Substring(0, 250)) }
+          Write-Host ''; Dire '5. Taches desactivees, puis retirees'
+          Disable-ScheduledTask -TaskName $ta | Out-Null; Disable-ScheduledTask -TaskName $tb | Out-Null; Reveiller; Etat $ta; Etat $tb
+          Unregister-ScheduledTask -TaskName $ta, $tb -Confirm:$false; Reveiller; Etat $ta; Etat $tb
+
+          Write-Host ''; Dire '6. Faux fichier depose par un compte ordinaire a la place de la tache retiree'
+          $faux = $sys + '\Tasks\' + $ta
+          Definir 'Essai - Depot' '' 'S-1-5-19' ($sys + '\cmd.exe') ('/c echo faux>"' + $faux + '"')
+          Start-ScheduledTask -TaskName 'Essai - Depot'; Start-Sleep -Seconds 4
+          Dire ('fichier depose par Service local : ' + (Test-Path -LiteralPath $faux)); Reveiller; Etat $ta
           Dire ('fin, ' + [int]((Get-Date) - $debut).TotalSeconds + ' s')
           exit 0
