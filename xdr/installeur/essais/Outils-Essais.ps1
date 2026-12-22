@@ -89,6 +89,7 @@ function Ouvrir-FauxServeur([int]$Port) {
     Regler-FauxServeur '1.2.2'
     $script:Faux = Start-Job -ArgumentList $Port, $script:DossierFaux {
         param($Port, $Dossier)
+        [System.IO.File]::WriteAllText((Join-Path $Dossier 'processus.txt'), [string]$PID)
         $h = New-Object System.Net.HttpListener
         $h.Prefixes.Add('http://+:' + $Port + '/'); $h.Start()
         while ($true) {
@@ -110,7 +111,12 @@ function Ouvrir-FauxServeur([int]$Port) {
     $limite = (Get-Date).AddSeconds(60)
     while ((Demander ('http://localhost:' + $Port + '/xdr/')).Code -ne 200 -and (Get-Date) -lt $limite) { Start-Sleep -Seconds 1 }
 }
-function Fermer-FauxServeur { Stop-Job $script:Faux; Remove-Job $script:Faux -Force }
+# Arrête le processus lui-même : Stop-Job attend deux minutes que la lecture en cours rende la main
+function Fermer-FauxServeur {
+    Stop-Process -Id ([int][System.IO.File]::ReadAllText((Join-Path $script:DossierFaux 'processus.txt'))) -Force
+    [void](Wait-Job $script:Faux -Timeout 30)
+    Remove-Job $script:Faux -Force
+}
 # Dernier message d'agent reçu par le faux serveur : contenu, et signature vérifiée avec la seule clé publique du message
 function Lire-Message {
     $m = [System.IO.File]::ReadAllText((Join-Path $script:DossierFaux 'message.json')) | ConvertFrom-Json
@@ -196,36 +202,59 @@ function Controler-SansAgent([string]$Quand) {
     if (Cle-Agent) { $restes += 'clé' }
     Verifier ('aucune trace de l''agent ' + $Quand) ($restes.Count -eq 0) ($restes -join ', ')
 }
+# Processeur consommé jusqu'ici par chaque programme
+function Mesurer-Processeur {
+    $temps = @{}
+    foreach ($p in Get-Process) { $temps[$p.ProcessName] = [double]$temps[$p.ProcessName] + [double]$p.CPU }
+    return $temps
+}
 # Fait passer l'agent tout de suite (la minute d'attente entre deux envois est sautée) ; rend son résultat
 function Faire-Passer {
     $enCours = @(267009, 267011, 267045) # en cours, jamais lancée, en file d'attente
     $fichier = Join-Path $dossierAgent 'etat\memoire.json'
     $limite = (Get-Date).AddSeconds(150)
+    $avant = Mesurer-Processeur
+    $appel = Get-Date
     while ($enCours -contains (Resultat-Agent) -and (Get-Date) -lt $limite) { Start-Sleep -Milliseconds 500 }
     [System.IO.File]::WriteAllText($fichier, ([System.IO.File]::ReadAllText($fichier) -replace '"essai": \d+', '"essai": 0'))
+    $demande = Get-Date
     Start-ScheduledTask -TaskName $tacheAgent
     do { # l'agent note son essai dès qu'il commence, sauf si Windows le bride (résultat 20)
         Start-Sleep -Milliseconds 700
         $resultat = Resultat-Agent
     } while (($enCours -contains $resultat -or ($resultat -ne 20 -and [int64](Lire-Memoire).essai -eq 0)) -and (Get-Date) -lt $limite)
+    $fin = Get-Date
+    if (($fin - $appel).TotalSeconds -gt 8) { # passage long : attente voulue de l'agent, ou machine occupée ?
+        $apres = Mesurer-Processeur
+        $gros = @($apres.Keys | Sort-Object { $apres[$_] - [double]$avant[$_] } -Descending | Select-Object -First 4 | ForEach-Object { $_ + ' ' + ($apres[$_] - [double]$avant[$_]).ToString('0.0') + ' s' })
+        Write-Host ('          passage en ' + [int]($fin - $appel).TotalSeconds + ' s : appel ' + $appel.ToString('HH:mm:ss') + ', demande ' + $demande.ToString('HH:mm:ss') + ', lancement ' + (Get-ScheduledTaskInfo -TaskName $tacheAgent).LastRunTime.ToString('HH:mm:ss') +
+            ', agent au travail ' + [DateTimeOffset]::FromUnixTimeSeconds([int64](Lire-Memoire).essai).LocalDateTime.ToString('HH:mm:ss') + ', fin ' + $fin.ToString('HH:mm:ss') + ' ; processeur : ' + ($gros -join ', '))
+    }
     return $resultat
 }
 function Dernier-Resultat { return [string](Lire-Memoire).resultats[0] }
 
-# Antivirus et pare-feu comme chez vous : protection en temps réel, aucune exclusion (ces machines excluent leurs disques
-# entiers), définitions à jour. Rend l'état de Microsoft Defender.
+# Antivirus et pare-feu comme chez vous : protection en temps réel, définitions du jour, disques surveillés (ces machines les
+# excluent en entier). Une seule exclusion reste, celle du programme de GitHub qui pilote la machine : Defender le prend pour un
+# cheval de Troie et l'arrête, GitHub perd alors la machine (https://github.com/actions/runner-images/issues/15272).
+# Rend l'état de Microsoft Defender.
 function Preparer-Protections {
+    $pilotes = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -match '\\provjobd[^\\]*$' } | ForEach-Object {
+            $_.ExecutablePath; [System.IO.Path]::GetFullPath($_.ExecutablePath); (New-Object -ComObject Scripting.FileSystemObject).GetFile($_.ExecutablePath).ShortPath
+        } | Select-Object -Unique)
+    if ($pilotes.Count) { Add-MpPreference -ExclusionPath $pilotes -ExclusionProcess $pilotes }
+    Write-Host ('  seule exclusion : ' + ($pilotes -join ' ; '))
     Set-MpPreference -DisableRealtimeMonitoring $false
     Remove-MpPreference -ExclusionPath 'C:\', 'D:\'
     Set-NetFirewallProfile -All -Enabled True
-    $maj = Update-MpSignature -AsJob
-    if ($null -eq (Wait-Job $maj -Timeout 180)) { Write-Host '  mise à jour de Defender : toujours en cours après 3 minutes' }
-    else { try { Receive-Job $maj -ErrorAction Stop | Out-Null } catch { Write-Host ('  mise à jour de Defender : ' + $_.Exception.Message) } }
-    $limite = (Get-Date).AddSeconds(240)
-    do { # Defender redémarre s'il vient de se mettre à jour
-        Start-Sleep -Seconds 5
+    $limite = (Get-Date).AddSeconds(420)
+    do { # Defender se met d'abord à jour lui-même, redémarre, puis reçoit les définitions
+        $maj = Update-MpSignature -AsJob
+        if ($null -eq (Wait-Job $maj -Timeout 180)) { Write-Host '  mise à jour de Defender : toujours en cours après 3 minutes' }
+        else { try { Receive-Job $maj -ErrorAction Stop | Out-Null } catch { Write-Host ('  mise à jour de Defender : ' + $_.Exception.Message) } }
+        Start-Sleep -Seconds 10
         try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { $mp = $null }
-    } while (($null -eq $mp -or -not $mp.RealTimeProtectionEnabled) -and (Get-Date) -lt $limite)
-    Write-Host ('  Microsoft Defender : ' + $mp.AMRunningMode + ', temps réel ' + $mp.RealTimeProtectionEnabled + ', protégé contre les falsifications ' + $mp.IsTamperProtected + ', définitions du ' + $mp.AntivirusSignatureLastUpdated)
+    } while (($null -eq $mp -or -not $mp.RealTimeProtectionEnabled -or $mp.AntivirusSignatureAge -gt 1) -and (Get-Date) -lt $limite)
+    Write-Host ('  Microsoft Defender : ' + $mp.AMRunningMode + ', temps réel ' + $mp.RealTimeProtectionEnabled + ', protégé contre les falsifications ' + $mp.IsTamperProtected + ', définitions ' + $mp.AntivirusSignatureVersion + ' du ' + $mp.AntivirusSignatureLastUpdated)
     return $mp
 }

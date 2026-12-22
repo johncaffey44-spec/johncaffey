@@ -431,7 +431,7 @@ Paramètres › **Diagnostic** vérifie automatiquement PHP, les extensions, les
 - la tâche planifiée, les droits NTFS, le pare-feu, les fichiers internes invisibles, AdGuard Home ;
 - la **mise à jour d'une version 1.2.2** installée par le ZIP, données rangées dans un autre dossier, à côté d'autres applications du même site IIS : données retrouvées, autres applications intactes ;
 - **l'agent** : accord donné ou refusé, console éteinte ou trop ancienne, PC sur un autre réseau, scripts bridés par Windows, pare-feu coupé puis remis, virus d'essai EICAR, exclusion ajoutée à l'antivirus, mise à jour sans nouvel accord, retrait annoncé à la console ;
-- les commandes HTTPS de ce guide, puis la console ouverte dans Edge sans avertissement ;
+- les commandes HTTPS de ce guide, puis la console ouverte dans Edge sans avertissement, par son adresse et par le nom du PC ;
 - un `C:\PHP` créé à la main et un site ouvert en écriture à toutes les applications : l'avertissement, les commandes de ce guide, leur retour en arrière, et le refus fait ensuite à une autre application qui tente d'écrire.
 
 Limites : ces Windows sont en **anglais**, et il n'y a pas de Windows 11 sur processeur Intel ou AMD chez GitHub. L'agent n'a été essayé ni sur Windows 10, ni à côté d'un antivirus d'un autre éditeur que Microsoft. Les scripts ne s'appuient sur aucun texte traduit (comptes, droits et fonctionnalités sont désignés par leur identifiant), mais les réglages particuliers de votre IIS et de votre `php.ini` n'ont pas pu être reproduits.

@@ -19,6 +19,14 @@ function Interroger-Console([string]$Action, $Corps = $null) {
     $r = Demander ($base + 'api.php?action=' + $Action) $options
     try { return ($r.Texte | ConvertFrom-Json).data } catch { return $null }
 }
+# Lance l'agent avec la commande du guide, depuis le ZIP décompressé ; rend son code de sortie, ses messages restent dans $script:Dit
+function Lancer-Agent([string]$Arguments) {
+    $rapport = Join-Path $env:TEMP 'rapport-agent'
+    $code = Lancer 'powershell.exe' ('-NoProfile -ExecutionPolicy Bypass -File "' + $dossierZip + '\xdr\tools\Agent-Sentinelle.ps1" ' + $Arguments + ' -Rapport "' + $rapport + '"')
+    $script:Dit = ([System.IO.File]::ReadAllText((Join-Path $rapport 'progression.txt')) -replace '\s+', ' ').Trim()
+    Write-Host ('          ' + $script:Dit)
+    return $code
+}
 function Premier-Pc { return @((Interroger-Console 'pcs').pcs)[0] }
 # Attend que la console montre un problème, ou ne le montre plus, sans jamais lancer l'agent ; rend le délai en secondes, -1 si rien ne vient
 function Attendre-Probleme([string]$Id, [bool]$Present, [int]$Secondes = 240) {
@@ -119,11 +127,16 @@ Write-Host ('          ' + ($pc.threats | ConvertTo-Json -Compress))
 Verifier 'menace traitée : pas de « menace non neutralisée »' (@($pc.threats).Count -ge 1 -and @($pc.problems | Where-Object { $_.id -eq 'threat_active' }).Count -eq 0) ($pc.threats | ConvertTo-Json -Compress)
 
 Titre 'Exclusion ajoutée à l''antivirus'
+$ancienne = Attendre-Alerte 'pc_excl' 1 # celle du programme de GitHub, posée avant l'accord : signalée elle aussi
+if ($null -ne $ancienne) { [void](Interroger-Console 'alert_status' @{ id = $ancienne.id; status = 'resolved' }) }
+$avant = [int](Lire-Json $fichierEnvoi).excl.count
+Verifier 'aucune alerte avant l''essai' ($null -eq (Attendre-Alerte 'pc_excl' 1))
 Add-MpPreference -ExclusionPath 'C:\EssaiExclusion'
 Start-Sleep -Seconds 5
 [void](Faire-Passer)
 $alerte = Attendre-Alerte 'pc_excl' 10
-Verifier 'exclusion signalée, sans le dossier' ($null -ne $alerte -and [System.IO.File]::ReadAllText($fichierEnvoi) -notmatch 'EssaiExclusion') (Lire-Json $fichierEnvoi).excl
+$excl = (Lire-Json $fichierEnvoi).excl
+Verifier 'exclusion signalée, sans le dossier' ($null -ne $alerte -and [int]$excl.count -eq $avant + 1 -and [System.IO.File]::ReadAllText($fichierEnvoi) -notmatch 'EssaiExclusion') ([string]$avant + ' puis ' + ($excl | ConvertTo-Json -Compress))
 Write-Host ('          ' + $alerte.title + ' | ' + $alerte.detail)
 Remove-MpPreference -ExclusionPath 'C:\EssaiExclusion'
 
@@ -155,8 +168,7 @@ Verifier 'mise à jour en silence' ((Lancer $setup '/S') -eq 0)
 Controler-SansAgent 'après une mise à jour : le retrait est retenu'
 
 Titre 'Installation à la main, depuis le ZIP'
-$commande = '-NoProfile -ExecutionPolicy Bypass -File "' + $dossierZip + '\xdr\tools\Agent-Sentinelle.ps1"'
-Verifier 'commande du guide' ((Lancer 'powershell.exe' ($commande + ' -Installer -Serveur http://localhost/xdr/')) -eq 0)
+Verifier 'commande du guide' ((Lancer-Agent '-Installer -Serveur http://localhost/xdr/') -eq 0) $script:Dit
 Controler-Agent 10
 $page = Interroger-Console 'pcs'
 $attente = @($page.pending)[0]
@@ -166,8 +178,18 @@ $page = Interroger-Console 'pcs'
 Verifier 'un seul PC, avec la nouvelle clé' (@($page.pcs).Count -eq 1 -and @($page.pcs)[0].id -eq $attente.id -and @($page.pending).Count -eq 0) ($page | ConvertTo-Json -Depth 4 -Compress)
 Verifier 'envoi suivant : reçu' ((Faire-Passer) -eq 0) (Dernier-Resultat)
 Verifier 'choix retenu pour les prochaines mises à jour' ((Get-ItemProperty $cleProduit).Agent -eq '1') (Get-ItemProperty $cleProduit).Agent
-Verifier 'mauvaise adresse : refusée, code 1' ((Lancer 'powershell.exe' ($commande + ' -Installer -Serveur ftp://localhost/xdr/')) -eq 1)
+Verifier 'mauvaise adresse : refusée, code 1' ((Lancer-Agent '-Installer -Serveur ftp://localhost/xdr/') -eq 1 -and $script:Dit -match 'Adresse de console incorrecte') $script:Dit
 Controler-Agent 0
+# par son nom, un PC Windows se joint souvent en IPv6 (fe80::…%14) : navigateur et agent doivent passer quand même
+$parNom = 'http://' + $env:COMPUTERNAME + '/xdr/'
+Write-Host ('  adresses de ce PC : ' + ([System.Net.Dns]::GetHostAddresses($env:COMPUTERNAME) -join ', '))
+foreach ($famille in @('-4', '-6')) {
+    $dit = Natif 'curl.exe' @($famille, '-sS', '-w', ' %{http_code} %{remote_ip}', ($parNom + 'api.php?action=session'))
+    Verifier ('console appelée par le nom du PC, curl ' + $famille) ($dit -match '"version":"[\s\S]* 200 ') $dit
+}
+Verifier 'agent : console appelée par le nom du PC' ((Lancer-Agent ('-Installer -Serveur ' + $parNom)) -eq 0 -and (Lire-Reglages).serveur -eq $parNom.ToLowerInvariant()) $script:Dit
+Controler-Agent 0
+Verifier 'toujours reconnu comme le serveur, qu''on ne propose pas d''isoler' ((Premier-Pc).server) (Premier-Pc).ip
 
 # =============================================================================
 Titre 'README.md : HTTPS pour la console'
@@ -181,26 +203,29 @@ foreach ($ligne in $lignes[0..2]) { Write-Host ('  > ' + $ligne); Invoke-Express
 Write-Host ('  ' + (Natif 'netsh.exe' @('http', 'add', 'sslcert', 'ipport=0.0.0.0:443', ('certhash=' + $c.Thumbprint), 'appid={4dc3e181-e14b-4a21-b022-59fc669b0914}', 'certstorename=MY')))
 Write-Host ('  ' + (Natif $appcmd @('set', 'site', '/site.name:Default Web Site', "/+bindings.[protocol='https',bindingInformation='*:443:']")))
 $https = 'https://' + $ip + '/xdr/'
-$rapport = Join-Path $env:TEMP 'rapport-https'
-New-Item -ItemType Directory -Path $rapport -Force | Out-Null
-Verifier 'certificat inconnu de ce PC : refus, code 1' ((Lancer 'powershell.exe' ($commande + ' -Installer -Serveur ' + $https + ' -Rapport "' + $rapport + '"')) -eq 1)
-$dit = [System.IO.File]::ReadAllText((Join-Path $rapport 'agent.ini'))
-Verifier 'le message parle du certificat' ($dit -match 'certificat https') $dit
-Verifier 'l''agent déjà installé n''a pas bougé' ((Lire-Reglages).serveur -eq $base) (Lire-Reglages).serveur
+$avant = (Lire-Reglages).serveur
+Verifier 'certificat inconnu de ce PC : refus, code 1' ((Lancer-Agent ('-Installer -Serveur ' + $https)) -eq 1)
+Verifier 'le message parle du certificat' ($script:Dit -match 'certificat https') $script:Dit
+Verifier 'l''agent déjà installé n''a pas bougé' ((Lire-Reglages).serveur -eq $avant) (Lire-Reglages).serveur
 Push-Location 'C:\'
 Write-Host (Natif 'cmd.exe' @('/c', $confiance))
 Pop-Location
-Verifier 'adresse IP en https' ((Lancer 'powershell.exe' ($commande + ' -Installer -Serveur ' + $https)) -eq 0 -and (Lire-Reglages).serveur -eq $https) (Lire-Reglages).serveur
+Verifier 'adresse IP en https' ((Lancer-Agent ('-Installer -Serveur ' + $https)) -eq 0 -and (Lire-Reglages).serveur -eq $https) $script:Dit
 Controler-Agent 0
-Verifier 'nom du PC en https' ((Lancer 'powershell.exe' ($commande + ' -Installer -Serveur https://' + $env:COMPUTERNAME + '/xdr/')) -eq 0)
+Verifier 'nom du PC en https' ((Lancer-Agent ('-Installer -Serveur https://' + $env:COMPUTERNAME + '/xdr/')) -eq 0) $script:Dit
 Controler-Agent 0
+# l'agent se connecte à l'adresse IP qu'il a vérifiée, mais le certificat doit porter le nom demandé
+Add-Content -LiteralPath (Join-Path $env:windir 'System32\drivers\etc\hosts') -Value ("`r`n" + $ip + ' autre-nom.test') -Encoding ASCII
+Verifier 'autre nom de ce PC, absent du certificat : refus' ((Lancer-Agent '-Installer -Serveur https://autre-nom.test/xdr/') -eq 1 -and $script:Dit -match 'certificat https') $script:Dit
 $edge = @(@(${env:ProgramFiles(x86)}, $env:ProgramFiles) | ForEach-Object { Join-Path $_ 'Microsoft\Edge\Application\msedge.exe' } | Where-Object { Test-Path $_ })[0]
 $vu = Join-Path $env:TEMP 'edge.html'
-$p = Start-Process -FilePath $edge -ArgumentList ('--headless=new --do-not-de-elevate --disable-gpu --no-first-run --user-data-dir="' + (Join-Path $env:TEMP 'edge') + '" --virtual-time-budget=5000 --dump-dom ' + $https) -RedirectStandardOutput $vu -PassThru
-if (-not $p.WaitForExit(90000)) { $p.Kill() }
-Start-Sleep -Seconds 2
-$html = [string](Get-Content -LiteralPath $vu -Raw -Encoding UTF8) # lecture possible même si Edge tient encore le fichier
-Verifier 'Edge ouvre la console sans avertissement' ($html -match '<title>[^<]*Sentinelle' -and $html -notmatch 'ERR_CERT') $html.Substring(0, [Math]::Min(300, $html.Length))
+foreach ($adresse in @($https, ('https://' + $env:COMPUTERNAME + '/xdr/'))) {
+    $p = Start-Process -FilePath $edge -ArgumentList ('--headless=new --do-not-de-elevate --disable-gpu --no-first-run --user-data-dir="' + (Join-Path $env:TEMP 'edge') + '" --virtual-time-budget=5000 --dump-dom ' + $adresse) -RedirectStandardOutput $vu -PassThru
+    if (-not $p.WaitForExit(90000)) { $p.Kill() }
+    Start-Sleep -Seconds 2
+    $html = [string](Get-Content -LiteralPath $vu -Raw -Encoding UTF8) # lecture possible même si Edge tient encore le fichier
+    Verifier ('Edge ouvre ' + $adresse + ' sans avertissement') ($html -match '<title>[^<]*Sentinelle' -and $html -notmatch 'ERR_CERT') $html.Substring(0, [Math]::Min(300, $html.Length))
+}
 Invoke-Expression $lignes[3] | Out-Null
 
 Titre 'Désinstallation du serveur : l''agent part avec lui'

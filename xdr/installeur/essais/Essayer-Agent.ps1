@@ -107,14 +107,17 @@ $arbre = [System.Management.Automation.Language.Parser]::ParseFile($agent, [ref]
 foreach ($fonction in $arbre.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) { . ([scriptblock]::Create($fonction.Extent.Text)) }
 $macBox = Get-Mac $box
 Verifier 'adresse MAC de la box' ($macBox -eq [string]@(Get-NetNeighbor -IPAddress $box)[0].LinkLayerAddress -and $macBox -ne '') ($box + ' ' + $macBox)
-$chemin = Get-Chemin ([Uri]('http://' + $box + '/xdr/'))
-Verifier 'console sur un autre appareil : son adresse MAC sert de repère' (-not $chemin.Local -and $chemin.Reperes -contains $macBox) ($chemin | ConvertTo-Json -Compress)
+$chemin = Get-Chemin ([Uri]'https://github.com/xdr/')
+Verifier 'console sur un autre appareil : l''adresse MAC de la box sert de repère' (-not $chemin.Local -and $chemin.Reperes -contains $macBox) (($chemin.Reperes -join ' ') + ' ' + $chemin.Ip)
+Verifier 'rien ne répond à cette adresse : pas de chemin' ($null -eq (Get-Chemin ([Uri]('http://' + $ip + ':8097/xdr/'))))
 Verifier 'console sur ce PC : reconnue par toutes ses adresses' ((Get-Chemin ([Uri]$fauxServeur)).Local -and (Get-Chemin ([Uri]'http://localhost/xdr/')).Local -and (Get-Chemin ([Uri]('http://' + $env:COMPUTERNAME + '/xdr/'))).Local)
 $fichierReglages = Join-Path $dossierAgent 'agent.json'
 $bons = [System.IO.File]::ReadAllText($fichierReglages)
 Remove-Item (Join-Path $script:DossierFaux 'message.json')
 [System.IO.File]::WriteAllText($fichierReglages, ($bons -replace '"serveur": "[^"]*"', '"serveur": "https://github.com/xdr/"' -replace '"reperes": \[\]', '"reperes": ["02-00-00-00-00-01"]'))
 Verifier 'autre réseau : résultat 13, rien ne part' ((Faire-Passer) -eq 13) (Dernier-Resultat)
+[System.IO.File]::WriteAllText($fichierReglages, '')
+Verifier 'réglages illisibles : résultat 1, et il le dit' ((Faire-Passer) -eq 1 -and (Dernier-Resultat) -match 'réglages illisibles') (Dernier-Resultat)
 [System.IO.File]::WriteAllText($fichierReglages, $bons)
 Fermer-FauxServeur
 Verifier 'console éteinte : résultat 12' ((Faire-Passer) -eq 12) (Dernier-Resultat)
