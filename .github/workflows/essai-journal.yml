@@ -1,4 +1,4 @@
-# Essai provisoire, à retirer : dans quel cas Microsoft Defender n'écrit-il plus dans son journal ?
+# Essai provisoire, à retirer : le journal de Microsoft Defender après de nombreux changements de son programme
 name: Essai provisoire – journal de Defender
 on:
   push:
@@ -12,10 +12,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [windows-2022, windows-latest]
+        image: [windows-2022, windows-latest, windows-11-arm]
         n: [1, 2, 3]
     runs-on: ${{ matrix.image }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - shell: powershell
         run: |
@@ -27,63 +27,113 @@ jobs:
           icacls.exe 'C:\essai' /grant '*S-1-5-19:(OI)(CI)M' | Out-Null
           function Dire([string]$Texte) { Write-Host ((Get-Date).ToString('HH:mm:ss') + '  ' + $Texte) }
           function Version { try { return (Get-MpComputerStatus -ErrorAction Stop).AMProductVersion } catch { return ('? ' + $_.Exception.Message) } }
-          $agent = 'Essai - Etat du PC'
-          $reveil = 'Essai - Reveil'
           $requete = '<QueryList><Query Id="0" Path="' + $canal + '"><Select Path="' + $canal + '">*[System[(EventID=5007)]]</Select></Query></QueryList>'
-          $maj = '<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[Provider[@Name=''Microsoft-Windows-WindowsUpdateClient''] and (EventID=19)]]</Select></Query></QueryList>'
-          $quart = (Get-Date).AddMinutes(15).ToString('s')
-          $xmlAgent = '<?xml version="1.0" encoding="UTF-16"?><Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><RegistrationInfo><Author>Essai</Author></RegistrationInfo><Triggers><BootTrigger><Enabled>true</Enabled><Delay>PT3M</Delay></BootTrigger>' +
-              '<TimeTrigger><Repetition><Interval>PT15M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>' + $quart + '</StartBoundary><Enabled>true</Enabled></TimeTrigger>' +
-              '<EventTrigger><Enabled>true</Enabled><Subscription>' + [System.Security.SecurityElement]::Escape($requete) + '</Subscription></EventTrigger></Triggers><Principals><Principal id="Author"><UserId>S-1-5-19</UserId><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>' +
-              '<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT5M</ExecutionTimeLimit><Enabled>true</Enabled></Settings>' +
-              '<Actions Context="Author"><Exec><Command>C:\Windows\System32\cmd.exe</Command><Arguments>/c echo x&gt;&gt;C:\essai\debut.txt &amp; ping -n 6 127.0.0.1 &gt;nul &amp; echo x&gt;&gt;C:\essai\fin.txt &amp; exit 10</Arguments></Exec></Actions></Task>'
-          $xmlReveil = '<?xml version="1.0" encoding="UTF-16"?><Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><RegistrationInfo><Author>Essai</Author></RegistrationInfo><Triggers>' +
-              '<EventTrigger><Enabled>true</Enabled><Subscription>' + [System.Security.SecurityElement]::Escape($maj) + '</Subscription><Delay>PT15S</Delay></EventTrigger>' +
-              '<CalendarTrigger><StartBoundary>2026-01-01T12:50:00</StartBoundary><Enabled>true</Enabled><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger></Triggers>' +
-              '<Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>' +
-              '<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT1M</ExecutionTimeLimit><Enabled>true</Enabled></Settings>' +
-              '<Actions Context="Author"><Exec><Command>C:\Windows\System32\schtasks.exe</Command><Arguments>/Create /F /TN "' + $agent + '" /XML "C:\Windows\System32\Tasks\' + $agent + '"</Arguments></Exec></Actions></Task>'
-          function Nombre([string]$Fichier) { if (Test-Path $Fichier) { return @(Get-Content $Fichier).Count } else { return 0 } }
-          $script:n = 0
-          function Provoquer([string]$Quand) {
-              $script:n++; $avant = Get-Date; $d = Nombre 'C:\essai\debut.txt'
-              for ($i = 0; $i -lt 20; $i++) { try { Add-MpPreference -ExclusionPath ('C:\essai-exclusion-' + $script:n) -ErrorAction Stop; break } catch { Start-Sleep -Seconds 3 } } # Defender redemarre
-              $avant = Get-Date
-              Start-Sleep -Seconds 14
-              $vus = @(Get-WinEvent -FilterHashtable @{ LogName = $canal; Id = 5007; StartTime = $avant.AddSeconds(-2) } -ErrorAction SilentlyContinue).Count
-              Dire ('[' + $Quand + '] evenements : ' + $vus + ' ; reaction : ' + $(if ((Nombre 'C:\essai\debut.txt') -gt $d) { 'OUI' } else { 'NON' }) + ' (debuts ' + (Nombre 'C:\essai\debut.txt') + ', fins ' + (Nombre 'C:\essai\fin.txt') + ')')
+          $maj = '<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[Provider[@Name="Microsoft-Windows-WindowsUpdateClient"] and (EventID=19)]]</Select></Query></QueryList>'
+          $reglages = '<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable>'
+          function Definir([string]$Nom, [string]$Declencheurs, [string]$Compte, [string]$Programme, [string]$Arguments) {
+              $xml = '<?xml version="1.0" encoding="UTF-16"?><Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><RegistrationInfo><Author>Essai</Author><Description>Essai</Description></RegistrationInfo><Triggers>' + $Declencheurs +
+                  '</Triggers><Principals><Principal id="Author"><UserId>' + $Compte + '</UserId><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Settings>' + $reglages + '<ExecutionTimeLimit>PT5M</ExecutionTimeLimit><Priority>7</Priority><Enabled>true</Enabled></Settings>' +
+                  '<Actions Context="Author"><Exec><Command>' + $Programme + '</Command><Arguments>' + [System.Security.SecurityElement]::Escape($Arguments) + '</Arguments></Exec></Actions></Task>'
+              Register-ScheduledTask -TaskName $Nom -Xml $xml -Force | Out-Null
           }
+          function Evenement([string]$Question, [string]$Delai) { return '<EventTrigger><Enabled>true</Enabled><Subscription>' + [System.Security.SecurityElement]::Escape($Question) + '</Subscription><Delay>' + $Delai + '</Delay></EventTrigger>' }
+          $quart = '<BootTrigger><Enabled>true</Enabled><Delay>PT3M</Delay></BootTrigger><TimeTrigger><Repetition><Interval>PT15M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>' + (Get-Date).AddMinutes(15).ToString('s') + '</StartBoundary><Enabled>true</Enabled></TimeTrigger>'
+          function Droits([string]$Nom) { $s = New-Object -ComObject Schedule.Service; $s.Connect(); return $s.GetFolder('\').GetTask($Nom).GetSecurityDescriptor(4) }
+          $ErrorActionPreference = 'Continue'
+          $sys = [Environment]::SystemDirectory
+          $ta = 'Essai - Agent A'; $tc = 'Essai - Agent C'; $ra = 'Essai - Reveil A'; $rc = 'Essai - Reveil C'
+          function Poser {
+              Definir $ta ($quart + (Evenement $requete 'PT1S')) 'S-1-5-19' ($sys + '\cmd.exe') '/c echo x>>C:\essai\A.txt & exit 10'
+              Definir $tc ($quart + (Evenement $requete 'PT1S')) 'S-1-5-19' ($sys + '\cmd.exe') '/c echo x>>C:\essai\C.txt & exit 10'
+          }
+          Poser
+          Definir $ra (Evenement $maj 'PT15S') 'S-1-5-18' ($sys + '\schtasks.exe') ('/Change /TN "' + $ta + '" /RU S-1-5-19')
+          Definir $rc (Evenement $maj 'PT15S') 'S-1-5-18' ($sys + '\schtasks.exe') ('/Change /TN "' + $tc + '" /RL LIMITED')
+          function Nombre([string]$Nom) { $f = 'C:\essai\' + $Nom + '.txt'; if (Test-Path $f) { return @(Get-Content $f).Count } else { return 0 } }
           function Etat([string]$Nom) {
-              $t = Get-ScheduledTask -TaskName $Nom; $i = Get-ScheduledTaskInfo -TaskName $Nom
-              Dire ('  ' + $Nom + ' : ' + $t.State + ', compte ' + $t.Principal.UserId + ', dernier passage ' + $i.LastRunTime + ', resultat ' + $i.LastTaskResult + ', prochain ' + $i.NextRunTime + ', manques ' + $i.NumberOfMissedRuns)
+              $t = Get-ScheduledTask -TaskName $Nom -ErrorAction SilentlyContinue; if ($null -eq $t) { Dire ('  ' + $Nom + ' : absente'); return }
+              $i = Get-ScheduledTaskInfo -TaskName $Nom
+              Dire ('  ' + $Nom + ' : ' + $t.State + ', compte ' + $t.Principal.UserId + ' ' + $t.Principal.LogonType + ' ' + $t.Principal.RunLevel + ', programme ' + ([string]$t.Actions[0].Arguments).Substring(0, 18) + ', resultat ' + $i.LastTaskResult)
           }
-          function Droits { $s = New-Object -ComObject Schedule.Service; $s.Connect(); return $s.GetFolder('\').GetTask($agent).GetSecurityDescriptor(4) }
-          function Reveiller { Start-ScheduledTask -TaskName $reveil; Start-Sleep -Seconds 4; Etat $reveil }
+          $script:n = 0; $script:ecrits = 0; $script:essais = 0; $script:muets = 0
+          function Provoquer([string]$Quand) {
+              $script:n++; $a = Nombre 'A'; $c = Nombre 'C'; $dossier = 'C:\essai-exclusion-' + $script:n; $depart = 0
+              try { $depart = (Get-WinEvent -LogName $canal -MaxEvents 1 -ErrorAction Stop).RecordId } catch { }
+              for ($i = 0; $i -lt 20; $i++) { try { Add-MpPreference -ExclusionPath $dossier -ErrorAction Stop; break } catch { Start-Sleep -Seconds 3 } }
+              $limite = (Get-Date).AddSeconds(14)
+              do {
+                  Start-Sleep -Seconds 1
+                  $vus = @(Get-WinEvent -LogName $canal -MaxEvents 30 -ErrorAction SilentlyContinue | Where-Object { $_.RecordId -gt $depart -and $_.Id -eq 5007 }).Count
+                  $ra1 = (Nombre 'A') -gt $a; $rc1 = (Nombre 'C') -gt $c
+              } while (-not ($vus -gt 0 -and $ra1 -and $rc1) -and (Get-Date) -lt $limite)
+              $script:ecrits = $vus; $script:essais++; if ($vus -eq 0) { $script:muets++ }
+              Dire ('[' + $Quand + '] evenements ' + $vus + ' ; A (/RU) : ' + $(if ($ra1) { 'OUI' } else { 'NON' }) + ' ; C (/RL) : ' + $(if ($rc1) { 'OUI' } else { 'NON' }))
+          }
+          function Reveiller { Start-ScheduledTask -TaskName $ra; Start-ScheduledTask -TaskName $rc; Start-Sleep -Seconds 5; Dire ('  reveils a la main, resultats ' + (Get-ScheduledTaskInfo -TaskName $ra).LastTaskResult + ' et ' + (Get-ScheduledTaskInfo -TaskName $rc).LastTaskResult) }
+          function Montrer([string]$Titre, [string[]]$Lignes) { Write-Host ('      -- ' + $Titre); foreach ($l in $Lignes) { if ($l.Trim() -ne '') { Write-Host ('      ' + $l) } } }
+          function Derniers([int]$Combien) { Montrer 'derniers evenements' @(Get-WinEvent -LogName $canal -MaxEvents $Combien -ErrorAction SilentlyContinue | ForEach-Object { $_.TimeCreated.ToString('HH:mm:ss') + ' ' + $_.Id + ' n' + $_.RecordId + ' processus ' + $_.ProcessId + ' ' + (([string]$_.Message -replace '\s+', ' ') + (' ' * 110)).Substring(0, 110).TrimEnd() }) }
+          function Sessions {
+              $p = Get-Process -Name MsMpEng -ErrorAction SilentlyContinue; Dire ('  MsMpEng ' + (@($p | ForEach-Object { $_.Id }) -join ' ') + ', service EventLog ' + (Get-CimInstance Win32_Service -Filter "Name='EventLog'").ProcessId)
+              Montrer 'fournisseur' @(logman.exe query providers 'Microsoft-Windows-Windows Defender' 2>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 8)
+              Montrer 'sessions du journal' @(logman.exe query -ets 2>&1 | ForEach-Object { [string]$_ } | Where-Object { $_ -match 'EventLog|Defender' })
+              $s = @(logman.exe query 'EventLog-System' -ets 2>&1 | ForEach-Object { [string]$_ }); $k = -1; for ($j = 0; $j -lt $s.Count; $j++) { if ($s[$j] -match 'Microsoft-Windows-Windows Defender\s*$|11CD958A') { $k = $j; break } }
+              if ($k -ge 0) { Montrer 'Defender dans EventLog-System' $s[[Math]::Max(0, $k - 2)..[Math]::Min($s.Count - 1, $k + 8)] } else { Dire '  Defender absent de la session EventLog-System' }
+          }
+          function Diagnostic {
+              Dire '  >>> AUCUN EVENEMENT ECRIT'
+              $l = Get-WinEvent -ListLog $canal; Dire ('  exclusion en place : ' + (@((Get-MpPreference).ExclusionPath) -contains ('C:\essai-exclusion-' + $script:n)) + ' ; journal actif ' + $l.IsEnabled + ', ' + $l.RecordCount + ' evenements')
+              Derniers 5; Sessions
+              Provoquer 'muet, second essai'; if ($script:ecrits -gt 0) { return }
+              Reveiller; Provoquer 'muet, apres les deux reveils'; if ($script:ecrits -gt 0) { return }
+              wevtutil.exe sl $canal /e:true; Dire ('  wevtutil /e:true, code ' + $LASTEXITCODE); Provoquer 'muet, apres /e:true'; if ($script:ecrits -gt 0) { Reveiller; Provoquer 'puis les deux reveils'; return }
+              wevtutil.exe sl $canal /e:false; wevtutil.exe sl $canal /e:true; Dire ('  journal coupe puis remis, code ' + $LASTEXITCODE); Provoquer 'muet, apres coupure et remise du journal'; if ($script:ecrits -gt 0) { Reveiller; Provoquer 'puis les deux reveils' }
+          }
+          function Revenir { $mp = Join-Path (Split-Path (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\WinDefend').ImagePath.Trim('"')) 'MpCmdRun.exe'; $r = & $mp -RevertPlatform 2>&1; $l = (Get-Date).AddSeconds(60); do { Start-Sleep -Seconds 3; $v = Version } while ($v.StartsWith('?') -and (Get-Date) -lt $l); Start-Sleep -Seconds 4; Dire ('retour : ' + (@($r) -join ' ') + ' Defender ' + (Version)) }
+          function Mettre-AJour {
+              $depart = Version; $limite = (Get-Date).AddSeconds(150)
+              do {
+                  $t = Update-MpSignature -AsJob
+                  if ($null -ne (Wait-Job $t -Timeout 120)) { try { Receive-Job $t -ErrorAction Stop | Out-Null } catch { } }
+                  Start-Sleep -Seconds 6; $v = Version
+              } while (($v.StartsWith('?') -or $v -eq $depart) -and (Get-Date) -lt $limite)
+              Dire ('mise a jour : Defender ' + $depart + ' -> ' + $v)
+          }
 
-          function EtatDefender {
-              try { $m = Get-MpComputerStatus -ErrorAction Stop; Dire ('  Defender ' + $m.AMProductVersion + ', mode ' + $m.AMRunningMode + ', temps reel ' + $m.RealTimeProtectionEnabled + ', service ' + $m.AMServiceEnabled + ', falsifications ' + $m.IsTamperProtected) } catch { Dire ('  Defender ne repond pas : ' + $_.Exception.Message) }
-          }
-          function Derniers([int]$Combien) {
-              try { $e = @(Get-WinEvent -LogName $canal -MaxEvents $Combien -ErrorAction Stop); foreach ($x in $e) { Write-Host ('      ' + $x.TimeCreated.ToString('dd HH:mm:ss') + ' ' + $x.Id + ' n' + $x.RecordId + ' ' + (([string]$x.Message -replace '\s+', ' ') + (' ' * 170)).Substring(0, 170).TrimEnd()) } } catch { Dire ('  lecture du journal : ' + $_.Exception.Message) }
-          }
-          function Canal { $l = Get-WinEvent -ListLog $canal -ErrorAction SilentlyContinue; Dire ('  journal : actif ' + $l.IsEnabled + ', ' + $l.RecordCount + ' evenements, dernier ecrit ' + $l.LastWriteTime) }
           $os = Get-CimInstance Win32_OperatingSystem
           Dire ($os.Caption + ' ' + $os.Version + ' ' + $env:PROCESSOR_ARCHITECTURE + ' ; Defender ' + (Version))
           Remove-MpPreference -ExclusionPath 'C:\', 'D:\' -ErrorAction SilentlyContinue
-          Set-MpPreference -DisableRealtimeMonitoring $false
-          Register-ScheduledTask -TaskName $agent -Xml $xmlAgent -Force | Out-Null
-          Register-ScheduledTask -TaskName $reveil -Xml $xmlReveil -Force | Out-Null
-          Start-Sleep -Seconds 3
-          Provoquer 'depart'
-          EtatDefender; Canal; Derniers 8
-          Dire ('  exclusions : ' + (@((Get-MpPreference).ExclusionPath) -join ' ; '))
-          Provoquer 'deuxieme'
-          Dire 'taches retirees'
-          Unregister-ScheduledTask -TaskName $agent, $reveil -Confirm:$false; Start-Sleep -Seconds 3
-          Provoquer 'sans tache abonnee'; Canal; Derniers 4
-          Dire 'taches remises'
-          Register-ScheduledTask -TaskName $agent -Xml $xmlAgent -Force | Out-Null; Start-Sleep -Seconds 3
-          Provoquer 'tache remise'
-          logman.exe query 'EventLog-Microsoft-Windows-Windows Defender-Operational' -ets | ForEach-Object { Write-Host ('      ' + $_) }
-          Dire ('fin, ' + [int]((Get-Date) - $debut).TotalSeconds + ' s')
+          Set-MpPreference -DisableRealtimeMonitoring $false; Start-Sleep -Seconds 4
+          Derniers 8; Sessions
+          Provoquer 'depart'; if ($script:ecrits -eq 0) { Diagnostic }
+
+          $xa = Export-ScheduledTask -TaskName $ta; $xc = Export-ScheduledTask -TaskName $tc; $da = Droits $ta; $dc = Droits $tc
+          Reveiller
+          Dire ('A : definition identique ' + ($xa -eq (Export-ScheduledTask -TaskName $ta)) + ', droits identiques ' + ($da -eq (Droits $ta)) + ' ; C : definition identique ' + ($xc -eq (Export-ScheduledTask -TaskName $tc)) + ', droits identiques ' + ($dc -eq (Droits $tc)))
+          Provoquer 'apres un reveil au repos'
+
+          Write-Host ''; Dire '== Taches desactivees, retirees, puis remplacees par un compte ordinaire'
+          Disable-ScheduledTask -TaskName $ta | Out-Null; Disable-ScheduledTask -TaskName $tc | Out-Null; Reveiller; Etat $ta; Etat $tc
+          Unregister-ScheduledTask -TaskName $ta, $tc -Confirm:$false; Reveiller; Etat $ta; Etat $tc
+          $mdp = 'Aa1!' + [guid]::NewGuid().ToString('N').Substring(0, 10); net.exe user essaiord $mdp /add | Out-Null
+          $ident = New-Object System.Management.Automation.PSCredential ('.\essaiord', (ConvertTo-SecureString $mdp -AsPlainText -Force))
+          foreach ($t in @($ta, $tc)) {
+              try { $p = Start-Process -FilePath ($sys + '\schtasks.exe') -ArgumentList ('/Create /TN "' + $t + '" /TR "cmd.exe /c whoami.exe>>C:\essai\qui.txt" /SC DAILY /ST 03:00') -Credential $ident -WorkingDirectory $sys -PassThru; [void]$p.WaitForExit(20000); Dire ('  creation par le compte ordinaire : code ' + $p.ExitCode) } catch { Dire ('  creation refusee : ' + $_.Exception.Message) }
+          }
+          Etat $ta; Etat $tc; Reveiller; Etat $ta; Etat $tc
+          Unregister-ScheduledTask -TaskName $ta, $tc -Confirm:$false -ErrorAction SilentlyContinue; net.exe user essaiord /delete | Out-Null; Poser
+
+          $cycle = 0; $changements = 0
+          while (((Get-Date) - $debut).TotalSeconds -lt 840) {
+              $cycle++; Write-Host ''; Dire ('== cycle ' + $cycle)
+              $v0 = Version
+              if ($cycle -gt 1 -or $v0 -ne '4.18.26100.4') {
+                  Revenir; $changements++; Provoquer 'apres le retour'; if ($script:ecrits -eq 0) { Diagnostic }
+                  Reveiller; Provoquer 'apres les reveils'
+              }
+              $avant = (Get-ScheduledTaskInfo -TaskName $rc).LastRunTime
+              Mettre-AJour; $changements++; Provoquer 'juste apres la mise a jour'; if ($script:ecrits -eq 0) { Diagnostic }
+              $l = (Get-Date).AddSeconds(60); while ((Get-ScheduledTaskInfo -TaskName $rc).LastRunTime -eq $avant -and (Get-Date) -lt $l) { Start-Sleep -Seconds 2 }
+              Start-Sleep -Seconds 3; Dire ('  reveil parti tout seul : ' + ((Get-ScheduledTaskInfo -TaskName $rc).LastRunTime -ne $avant)); Provoquer 'apres le reveil automatique'
+          }
+          Write-Host ''; Dire ('BILAN : ' + $changements + ' changements de programme, ' + $script:essais + ' verifications, ' + $script:muets + ' sans evenement ; fin, ' + [int]((Get-Date) - $debut).TotalSeconds + ' s')
           exit 0
