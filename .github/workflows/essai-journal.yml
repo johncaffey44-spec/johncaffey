@@ -1,0 +1,66 @@
+# Essai provisoire, à retirer : dans quel cas Microsoft Defender n'écrit-il plus dans son journal ?
+name: Essai provisoire – journal de Defender
+on:
+  push:
+    paths:
+      - ".github/workflows/essai-journal.yml"
+permissions:
+  contents: read
+jobs:
+  essai:
+    name: Journal sur ${{ matrix.image }} (${{ matrix.n }})
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-2022, windows-latest]
+        n: [1, 2]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 15
+    steps:
+      - shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $ProgressPreference = 'SilentlyContinue'
+          $canal = 'Microsoft-Windows-Windows Defender/Operational'
+          $debut = Get-Date
+          function Dire([string]$Texte) { Write-Host ((Get-Date).ToString('HH:mm:ss') + '  ' + $Texte) }
+          function Etat {
+              try { $m = Get-MpComputerStatus -ErrorAction Stop; Dire ('  Defender ' + $m.AMProductVersion + ', mode ' + $m.AMRunningMode + ', temps reel ' + $m.RealTimeProtectionEnabled + ', service ' + $m.AMServiceEnabled + ', falsifications ' + $m.IsTamperProtected) } catch { Dire ('  Defender ne repond pas : ' + $_.Exception.Message) }
+          }
+          function Derniers([int]$Combien) {
+              try { $e = @(Get-WinEvent -LogName $canal -MaxEvents $Combien -ErrorAction Stop); foreach ($x in $e) { Write-Host ('      ' + $x.TimeCreated.ToString('dd HH:mm:ss') + ' ' + $x.Id + ' n' + $x.RecordId + ' ' + (([string]$x.Message -replace '\s+', ' ') + (' ' * 170)).Substring(0, 170).TrimEnd()) } } catch { Dire ('  lecture du journal : ' + $_.Exception.Message) }
+          }
+          function Canal { $l = Get-WinEvent -ListLog $canal -ErrorAction SilentlyContinue; Dire ('  journal : actif ' + $l.IsEnabled + ', ' + $l.RecordCount + ' evenements, dernier ecrit ' + $l.LastWriteTime) }
+          $script:n = 0
+          function Provoquer([string]$Quand) {
+              $script:n++; $avant = Get-Date
+              try { Add-MpPreference -ExclusionPath ('C:\essai-exclusion-' + $script:n) -ErrorAction Stop } catch { Dire ('  exclusion refusee : ' + $_.Exception.Message) }
+              Start-Sleep -Seconds 8
+              $vus = @(Get-WinEvent -FilterHashtable @{ LogName = $canal; StartTime = $avant.AddSeconds(-1) } -ErrorAction SilentlyContinue)
+              $la = @((Get-MpPreference).ExclusionPath) -contains ('C:\essai-exclusion-' + $script:n)
+              Dire ('[' + $Quand + '] exclusion en place : ' + $la + ' ; evenements ecrits : ' + $vus.Count + ' (' + (@($vus | ForEach-Object { $_.Id } | Group-Object | ForEach-Object { $_.Name + 'x' + $_.Count }) -join ' ') + ')')
+          }
+          $os = Get-CimInstance Win32_OperatingSystem
+          Dire ($os.Caption + ' ' + $os.Version + ', demarre ' + $os.LastBootUpTime)
+          Etat; Canal; Derniers 12
+          Provoquer 'etat de depart'
+          Remove-MpPreference -ExclusionPath 'C:\', 'D:\' -ErrorAction SilentlyContinue
+          Provoquer 'exclusions de GitHub retirees'
+          Dire 'protection en temps reel allumee'
+          Set-MpPreference -DisableRealtimeMonitoring $false; Start-Sleep -Seconds 6; Etat; Canal; Derniers 6
+          Provoquer 'protection allumee'
+          Start-Sleep -Seconds 40
+          Provoquer 'une minute plus tard'; Canal; Derniers 6
+          Dire 'protection coupee, puis rallumee'
+          Set-MpPreference -DisableRealtimeMonitoring $true; Start-Sleep -Seconds 8; Etat; Set-MpPreference -DisableRealtimeMonitoring $false; Start-Sleep -Seconds 8; Etat; Canal; Derniers 6
+          Provoquer 'apres coupure et retour'
+          Dire 'virus d essai'
+          New-Item -ItemType Directory 'C:\EssaiVirus' -Force | Out-Null
+          $t = Get-Date
+          try { [System.IO.File]::WriteAllText('C:\EssaiVirus\eicar.com', ('X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-' + 'ANTIVIRUS-TEST-FILE!$H+H*')) } catch { Dire $_.Exception.Message }
+          Start-Sleep -Seconds 2; try { [void][System.IO.File]::ReadAllText('C:\EssaiVirus\eicar.com') } catch { Dire ('  lecture : ' + $_.Exception.Message.Trim()) }
+          Start-Sleep -Seconds 20; Canal; Derniers 6
+          Dire ('  menaces connues de Defender : ' + (@(Get-MpThreatDetection -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.ThreatID + ' ' + $_.InitialDetectionTime }) -join ' ; '))
+          wevtutil.exe gl $canal | ForEach-Object { Write-Host ('      ' + $_) }
+          Dire ('fin, ' + [int]((Get-Date) - $debut).TotalSeconds + ' s')
+          exit 0
