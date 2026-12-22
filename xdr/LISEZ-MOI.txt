@@ -1,8 +1,8 @@
-﻿SENTINELLE XDR 1.4.0 - Version ZIP : installation du SERVEUR
+﻿SENTINELLE XDR 1.5.0 - Version ZIP : installation du SERVEUR
 =====================================================================
 
 PLUS SIMPLE : LE FICHIER .EXE
-   Sentinelle-XDR-Setup-1.4.0.exe fait la même chose avec un assistant, et
+   Sentinelle-XDR-Setup-1.5.0.exe fait la même chose avec un assistant, et
    sert aussi pour les autres PC de la maison : un raccourci vers la console
    et, si vous le voulez, un agent qui suit leur antivirus, leur pare-feu et
    leurs mises à jour.
@@ -40,6 +40,9 @@ AVANT DE COMMENCER
      conservés lors d'une mise à jour) ;
    - vérifie que tout répond et que les fichiers internes sont invisibles ;
    - crée la tâche planifiée « Sentinelle XDR » (une analyse par minute) ;
+   - met la console en HTTPS, avec un certificat fabriqué par ce PC (port 443, ou
+     8443 s'il est déjà pris), et affiche le CODE DU CERTIFICAT : notez-le, les
+     autres appareils en ont besoin ;
    - limite au réseau de la maison les règles du pare-feu ouvertes à Internet ;
    - propose AdGuard Home (indispensable pour l'onglet Enfants).
      Pas à pas, avec captures annotées : docs\Tutoriel-AdGuard-Home.pdf
@@ -57,10 +60,14 @@ AVANT DE COMMENCER
    cochez les 4 droits indiqués et décochez ceux qui ne servent pas.
    Pas à pas, avec captures annotées : docs\Tutoriel-Associer-Freebox.pdf
 
-6. DEPUIS UN AUTRE APPAREIL DE LA MAISON (PC, téléphone, tablette)
-   http://ADRESSE-DU-PC/xdr/   (l'adresse s'affiche à la fin de l'installation)
-   Rien à installer : le navigateur suffit. Sur un PC, le fichier .exe ajoute
-   un raccourci (choisissez « Poste de consultation »).
+6. DEPUIS UN AUTRE APPAREIL DE LA MAISON (une fois sur chacun)
+   - PC Windows : lancez le fichier .exe, choisissez « Poste de consultation » et
+     saisissez le code du certificat. Un raccourci ouvre ensuite la console.
+   - Téléphone, tablette, Mac : ouvrez http://ADRESSE-DU-PC/xdr/ et suivez la page
+     (l'adresse s'affiche à la fin de l'installation).
+   Le code reste affiché sur le serveur : Paramètres > Connexion chiffrée. Ne le
+   prenez jamais dans un message ni sur une page ouverte en http://.
+   La console servait déjà en HTTP ? Changez son mot de passe ensuite.
 
 7. SUIVRE L'ÉTAT DES PC WINDOWS (FACULTATIF)
    L'agent envoie à la console l'état de l'antivirus, du pare-feu et des mises à
@@ -73,13 +80,16 @@ AVANT DE COMMENCER
 MISE À JOUR
    Relancez INSTALLER.cmd depuis la nouvelle version : il ne refait que ce qui
    manque, sans toucher à vos données. Relancez ensuite le fichier .exe sur les
-   PC équipés de l'agent.
+   PC équipés de l'agent. Depuis une version 1.4 ou plus ancienne : sur tous les
+   autres PC, avec le code du certificat.
 
 OPTIONS (invite de commandes administrateur, dans ce dossier)
    powershell -NoProfile -ExecutionPolicy Bypass -File tools\Installer-XDR.ps1 -Simulation
    -Simulation       analyse et affiche le plan, sans rien modifier
    -DossierDonnees   autre dossier pour les données (ex. D:\SentinelleDonnees),
                      gardé lors des mises à jour
+   -SansHttps        laisse la console en HTTP, ou l'y remet (à redonner à chaque
+                     mise à jour)
    -SansPareFeu      ne touche ni au pare-feu ni au profil réseau
    -AdGuard          installe AdGuard Home sans poser la question
    -Desinstaller     retire l'application (les données sont conservées)

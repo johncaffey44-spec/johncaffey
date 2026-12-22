@@ -70,7 +70,7 @@ Write-Host ('  ' + $os.Caption + ' ' + $os.Version + ', ' + $env:PROCESSOR_ARCHI
 Controler-SansHttps 'au départ'
 
 Titre 'Faux serveur en HTTPS, inconnu de ce PC'
-$faux = 'http://' + $ip + ':8099/xdr/'
+$clairFaux = 'http://' + $ip + ':8099/xdr/'
 $fauxHttps = 'https://' + $ip + ':8499/xdr/'
 $autorite = New-CertificatsHttps @('pc-essai.local', 'pc-essai', 'localhost') @($ip)
 Relier-Certificat 8499 @(Get-FeuillesHttps)[0].Thumbprint
@@ -84,14 +84,14 @@ Verifier 'Windows refuse son certificat' ((Demander $fauxHttps).Code -eq 0)
 Verifier 'il répond bien en HTTPS' ((Natif 'curl.exe' @('-sk', ($fauxHttps + 'api.php?action=session'))) -match '"needs_setup"')
 
 Titre 'Poste, en silence : code mal écrit, faux, absent, juste'
-$poste = '/S /BUREAU=0 /MODE=poste /SERVEUR=' + $faux
+$poste = '/S /BUREAU=0 /MODE=poste /SERVEUR=' + $clairFaux
 Verifier 'code mal écrit : refusé' ((Lancer $setup ($poste + ' /CODE=1234')) -eq 2)
 Verifier 'code faux : refusé' ((Lancer $setup ($poste + ' /AGENT=1 /CODE=' + $codeFaux)) -eq 5)
 Verifier 'ce PC n''a pas été modifié' (-not (Test-Path $programme) -and -not (Test-Path $cleProduit) -and -not (Test-Path $raccourci) -and @(Lister-Autorites).Count -eq 0)
 Verifier 'sans code : installé' ((Lancer $setup $poste) -eq 0)
-Verifier 'sans code : certificat pas accepté, adresse en clair' (@(Lister-Autorites).Count -eq 0 -and (Lire-Autorite) -eq '' -and (Raccourci $raccourci).Arguments -eq ('--app="' + $faux + '"')) (Raccourci $raccourci).Arguments
+Verifier 'sans code : certificat pas accepté, adresse en clair' (@(Lister-Autorites).Count -eq 0 -and (Lire-Autorite) -eq '' -and (Raccourci $raccourci).Arguments -eq ('--app="' + $clairFaux + '"')) (Raccourci $raccourci).Arguments
 Regler-FauxHttps 'https://github.com/xdr/' $autorite.RawData # un intrus annoncerait un site à lui, avec un vrai certificat
-Verifier 'adresse chiffrée d''un autre site : pas suivie' ((Lancer $setup $poste) -eq 0 -and (Lire-Serveur) -eq $faux) (Lire-Serveur)
+Verifier 'adresse chiffrée d''un autre site : pas suivie' ((Lancer $setup $poste) -eq 0 -and (Lire-Serveur) -eq $clairFaux) (Lire-Serveur)
 Regler-FauxHttps $fauxHttps $autorite.RawData
 Verifier 'code juste : installé' ((Lancer $setup ($poste + ' /AGENT=1 /CODE=' + $code)) -eq 0)
 Verifier 'certificat reconnu, et noté pour la désinstallation' (@(Lister-Autorites).Count -eq 1 -and (Lire-Autorite) -eq $autorite.Thumbprint) (Lire-Autorite)
@@ -127,7 +127,7 @@ Titre 'Poste, à l''écran'
 Open-Assistant $setup
 [void](Wait-Texte '^Installer Sentinelle XDR$'); [void](Push-Bouton '^Suivant')
 [void](Wait-Texte '^Rôle de ce PC$'); [void](Push-Bouton '^Poste de consultation'); [void](Push-Bouton '^Suivant')
-[void](Wait-Texte '^Adresse du serveur$'); Set-Champ $faux; [void](Push-Bouton '^Tester')
+[void](Wait-Texte '^Adresse du serveur$'); Set-Champ $clairFaux; [void](Push-Bouton '^Tester')
 Verifier 'serveur trouvé, code annoncé' ($null -ne (Wait-Texte '^Trouvé : [\s\S]*Le code de son certificat sera demandé')); Save-Photo '01-adresse'
 [void](Push-Bouton '^Suivant')
 Verifier 'page du code' ($null -ne (Wait-Texte '^Code du certificat$')); Save-Photo '02-code'
@@ -155,7 +155,7 @@ Verifier 'aucune trace' (-not (Test-Path $programme) -and -not (Test-Path $clePr
 Titre 'Certificats piégés : refusés même avec leur propre code'
 $sain = Fabriquer-Autorite @{}
 Regler-FauxHttps $fauxHttps $sain
-Verifier 'le même, sans défaut : accepté' ((Faire-Confiance $faux (Donner-Code $sain) '-Verifier') -eq 0) $script:Dit
+Verifier 'le même, sans défaut : accepté' ((Faire-Confiance $clairFaux (Donner-Code $sain) '-Verifier') -eq 0) $script:Dit
 foreach ($piege in @(
         @('bon pour tout Internet', @{ Noms = @(); Adresses = @() }),
         @('bon pour tous les « .com »', @{ Noms = @('pc-essai.local', 'com') }),
@@ -177,17 +177,17 @@ foreach ($piege in @(
     )) {
     $certificat = Fabriquer-Autorite $piege[1]
     Regler-FauxHttps $fauxHttps $certificat
-    Verifier ('refusé : ' + $piege[0]) ((Faire-Confiance $faux (Donner-Code $certificat)) -eq 3) $script:Dit
+    Verifier ('refusé : ' + $piege[0]) ((Faire-Confiance $clairFaux (Donner-Code $certificat)) -eq 3) $script:Dit
 }
 foreach ($octets in @([byte[]](1..200), [byte[]]($sain + @(0)))) {
     Regler-FauxHttps $fauxHttps $octets
-    Verifier 'refusé : fichier abîmé' ((Faire-Confiance $faux (Donner-Code $octets)) -eq 3) $script:Dit
+    Verifier 'refusé : fichier abîmé' ((Faire-Confiance $clairFaux (Donner-Code $octets)) -eq 3) $script:Dit
 }
 Verifier 'aucun n''a été ajouté à ce PC' (@(Lister-Autorites).Count -eq 0 -and (Lire-Autorite) -eq '')
 Regler-FauxHttps $fauxHttps $sain
-Verifier 'bon certificat, mais le port en montre un autre : retiré aussitôt' ((Faire-Confiance $faux (Donner-Code $sain)) -eq 1 -and @(Lister-Autorites).Count -eq 0 -and (Lire-Autorite) -eq '') $script:Dit
+Verifier 'bon certificat, mais le port en montre un autre : retiré aussitôt' ((Faire-Confiance $clairFaux (Donner-Code $sain)) -eq 1 -and @(Lister-Autorites).Count -eq 0 -and (Lire-Autorite) -eq '') $script:Dit
 Regler-FauxHttps ''
-Verifier 'console sans HTTPS : dit clairement' ((Faire-Confiance $faux $code) -eq 4 -and $script:Dit -match 'pas en HTTPS') $script:Dit
+Verifier 'console sans HTTPS : dit clairement' ((Faire-Confiance $clairFaux $code) -eq 4 -and $script:Dit -match 'pas en HTTPS') $script:Dit
 Verifier 'console absente : dit clairement' ((Faire-Confiance ('http://' + $ip + ':8098/xdr/') $code) -eq 4 -and $script:Dit -match 'ne répond pas') $script:Dit
 Fermer-FauxServeur
 [void](Natif 'netsh.exe' @('http', 'delete', 'sslcert', 'ipport=0.0.0.0:8499'))

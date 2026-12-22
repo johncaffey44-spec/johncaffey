@@ -353,6 +353,7 @@ Verifier 'openssl activé dans php.ini, le reste inchangé, après une copie' ((
 $r = Demander ($base + 'api.php?action=login') $motDePasse
 Verifier 'le mot de passe choisi dans la 1.2.2 est accepté' ($r.Code -eq 200) ([string]$r.Code + ' ' + $r.Texte)
 Controler-Autres 'après la mise à jour'
+Verifier 'les autres applications du site s''ouvrent aussi en HTTPS' ((Demander 'https://localhost/boussole/index.php').Texte -match '^boussole ')
 Verifier-Depuis 'ecrire' 'C:\inetpub\wwwroot\xdr\essai.txt' 'refuse'
 Verifier-Depuis 'modifier' 'C:\inetpub\wwwroot\xdr\api.php' 'refuse'
 Verifier-Depuis 'lire' ($dossierDonnees + '\xdr.sqlite') 'refuse'

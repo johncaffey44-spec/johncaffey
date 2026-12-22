@@ -524,7 +524,7 @@
         ['Téléchargez le certificat', 'Si le navigateur hésite, choisissez « Conserver » : la vérification se fait à l\'étape 3.', download],
         ['Installez-le', 'Paramètres › Sécurité et confidentialité › Autres paramètres de sécurité › Chiffrement et identifiants › Installer un certificat › Certificat CA. Les noms changent selon la marque : cherchez « certificat » dans les Paramètres.'],
         ['Vérifiez-le', `Au même endroit : Certificats de confiance › Utilisateur › « Sentinelle XDR ». Son empreinte SHA-256 doit commencer par ${code}. Sinon, supprimez-le aussitôt.`],
-        back,
+        [back[0], back[1] + ' Android affichera désormais « Il est possible que le réseau soit surveillé » : c\'est normal, il signale ainsi tout certificat ajouté à la main.'],
       ],
       autre: [
         ['Téléchargez le certificat', 'C\'est un fichier public : il ne contient aucun secret.', download],

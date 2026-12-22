@@ -84,3 +84,16 @@ La documentation officielle (`dev.freebox.fr/sdk/os`) était indisponible pendan
 - **Chemins indiqués dans les corrections** : libellés français de « Sécurité Windows ».
   [Protection contre les virus et menaces](https://support.microsoft.com/fr-fr/windows/security/threat-malware-protection/virus-and-threat-protection-in-the-windows-security-app)
 - **Ce qu'un compte limité peut lire** : établi par des essais sur Windows 11 et Windows Server 2025. Le compte « Service local » lit tout ce que l'agent envoie, mais Windows lui refuse la recherche et l'historique des mises à jour.
+
+## 9. HTTPS de la console : sources techniques
+
+- **Ce qu'exige un iPhone** : clé RSA d'au moins 2 048 bits, SHA-2, adresses écrites dans le certificat, et **825 jours de validité au plus**. D'où cinq certificats de 800 jours, signés d'avance par la même autorité, qui se relaient tous les 730 jours.
+  [Exigences d'Apple](https://support.apple.com/en-us/103769) · [Faire confiance à un certificat installé à la main](https://support.apple.com/fr-fr/102390)
+- **Une autorité limitée à la maison** (« name constraints ») : Edge et Chrome sur PC appliquent toujours cette limite depuis la version 128, et le code publié par Apple l'applique aussi. **Chrome sur Android l'ignore**, d'après son code : y comparer le code du certificat est donc la seule protection.
+  [Edge](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/EnforceLocalAnchorConstraintsEnabled) · [Apple, SecPolicyServer.c](https://github.com/apple-oss-distributions/security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/trust/trustd/SecPolicyServer.c) · [Chromium, trust_store_android.cc](https://github.com/klzgrad/naiveproxy/blob/6acbded5dc48d0c5abcb08364c6bcdbf451329b1/src/net/cert/internal/trust_store_android.cc)
+- **Firefox** accepte, par défaut, les autorités ajoutées à Windows, à macOS et à Android.
+  [Mozilla](https://support.mozilla.org/en-US/kb/setting-certificate-authorities-firefox)
+- **Android** : chemin d'installation, affichage de l'empreinte SHA-256 dans les détails du certificat, et message « Il est possible que le réseau soit surveillé », que rien ne permet de masquer après l'ajout d'un certificat.
+  [Samsung](https://docs.samsungknox.com/admin/knox-platform-for-enterprise/kbas/kba-115013363628/) · [Aide Pixel](https://support.google.com/pixelphone/answer/2844832?hl=fr) · [SslCertificate.java](https://github.com/aosp-mirror/platform_frameworks_base/blob/master/core/java/android/net/http/SslCertificate.java)
+- **Établi par des essais** sur Windows 11 et Windows Server 2025 : avant l'ajout de l'autorité, .NET, curl et Edge refusent le certificat ; après, ils l'acceptent (Firefox aussi) pour les adresses prévues, et pour aucune autre.
+- **Non confirmé** : l'endroit exact où un iPhone affiche l'empreinte du certificat. Aucune page d'Apple ne le décrit, et aucun iPhone n'a servi aux essais.
