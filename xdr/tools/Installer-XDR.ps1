@@ -121,6 +121,7 @@ $script:ArretVolontaire = $false
 $script:FinNormale = $false
 $script:AdresseMaison = ''
 $script:AdresseHttps = ''
+$script:AdresseGuide = '' # en http:// : la page qui aide un appareil à accepter le certificat
 $script:CodeHttps = ''
 $script:Progression = $null
 
@@ -186,6 +187,7 @@ function Write-Rapport([string]$Dossier, [int]$Code, [string]$Erreur) {
         ('AdresseLocale=' + $script:UrlLocale),
         ('AdresseMaison=' + $script:AdresseMaison),
         ('AdresseHttps=' + $script:AdresseHttps),
+        ('AdresseGuide=' + $script:AdresseGuide),
         ('CodeHttps=' + $script:CodeHttps),
         ('Donnees=' + $script:DataDir),
         ('Journal=' + $script:Journal)
@@ -1024,6 +1026,8 @@ try {
             } catch {
                 Write-Attention ('Lecture du pare-feu impossible : ' + $_.Exception.Message)
             }
+        } elseif ($etatHttps.Action -eq 'creer') {
+            Write-Attention ('Pare-feu laissé tel quel (-SansPareFeu) : les autres appareils passeront par le port ' + $portHttps + '. S''ils n''ouvrent plus la console, autorisez ce port en entrée.')
         }
         Add-PlanAdGuard
         # veille : Sentinelle ne surveille rien pendant que le PC dort (choix laissé à l'utilisateur)
@@ -1103,7 +1107,7 @@ try {
             if ($sourceDir -ine $siteDir) {
                 $copie = Invoke-Natif $robocopy @($sourceDir, $siteDir, '/E', '/R:2', '/W:2', '/NP', '/NFL', '/NDL', '/NJH', '/NJS',
                     '/XD', 'data', 'docs', 'installeur', '.git', '.github',
-                    '/XF', 'config.php', 'installeur.php', '*.md', 'LISEZ-MOI.txt', 'INSTALLER.cmd', 'Installer-XDR.ps1', 'Installer-Prerequis.ps1', 'Installer-Https.ps1', 'journal-installation-*.txt', '*.avant-sentinelle-*', '.gitattributes', '.gitignore', 'Thumbs.db', 'desktop.ini')
+                    '/XF', 'config.php', 'installeur.php', '*.md', 'LISEZ-MOI.txt', 'INSTALLER.cmd', 'Installer-XDR.ps1', 'Installer-Prerequis.ps1', 'Installer-Https.ps1', 'Confiance-Https.ps1', 'journal-installation-*.txt', '*.avant-sentinelle-*', '.gitattributes', '.gitignore', 'Thumbs.db', 'desktop.ini')
                 if ($copie.Code -ge 8) { Stop-Installation ('La copie a échoué (robocopy, code ' + $copie.Code + ') : ' + $copie.Texte) }
                 if (-not (Test-Path -LiteralPath (Join-Path $siteDir 'api.php'))) { Stop-Installation ('Copie incomplète : api.php absent de ' + $siteDir) }
                 foreach ($vieux in @('tools\Installer-XDR.cmd', 'tools\Installer-XDR.ps1', 'INSTALLER.cmd', 'README.md', 'LISEZ-MOI.txt')) {
@@ -1365,8 +1369,8 @@ try {
             if ($adressesPc.Count -eq 0) {
                 try { $adressesPc = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop | Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.)' } | Sort-Object -Property InterfaceIndex | Select-Object -First 1 -ExpandProperty IPAddress) } catch { $adressesPc = @() }
             }
-            if ($script:AdresseHttps -ne '') { $script:AdresseMaison = $script:AdresseHttps }
-            elseif ($adressesPc.Count -gt 0) { $script:AdresseMaison = $script:Schema + '://' + $adressesPc[0] + $suffixePort + $cheminUrl }
+            if ($adressesPc.Count -gt 0) { $script:AdresseMaison = $script:Schema + '://' + $adressesPc[0] + $suffixePort + $cheminUrl }
+            if ($script:AdresseHttps -ne '') { $script:AdresseGuide = $script:AdresseMaison; $script:AdresseMaison = $script:AdresseHttps }
             if ($script:AdresseMaison -ne '') { Write-Ligne ('  Depuis la maison (téléphone, tablette, PC) : ' + $script:AdresseMaison) -ForegroundColor White }
             # le VPN chiffre déjà l'échange : la console y accepte aussi http://
             foreach ($ip in @($adressesPc | Where-Object { $_ -like '100.*' })) { Write-Ligne ('  Par le VPN Tailscale                       : ' + $script:Schema + '://' + $ip + $suffixePort + $cheminUrl) -ForegroundColor White }
@@ -1381,8 +1385,8 @@ try {
             Write-Ligne '   3. Freebox OS : bail DHCP statique pour ce PC, pare-feu IPv6 activé, aucune redirection de port vers ce PC.'
             Write-Ligne ('   4. Notez où sont vos données : ' + $dataDir + ' (à inclure dans vos sauvegardes).')
             if ($script:CodeHttps -ne '') {
-                Write-Ligne '   5. Autres PC : lancez l''installateur .exe (« Poste de consultation ») et recopiez le code du certificat.'
-                Write-Ligne ('      Téléphones et tablettes : ouvrez ' + $script:Schema + '://' + $etatHttps.Adresses[0] + $suffixePort + $cheminUrl + ' et suivez la page. Le code reste affiché dans Paramètres.')
+                Write-Ligne '   5. Autres PC : lancez l''installateur .exe (« Poste de consultation ») et saisissez-y le code du certificat.'
+                Write-Ligne ('      Téléphones et tablettes : ouvrez d''abord ' + $script:AdresseGuide + ' et suivez la page. Le code reste affiché dans Paramètres.')
             }
         }
     }

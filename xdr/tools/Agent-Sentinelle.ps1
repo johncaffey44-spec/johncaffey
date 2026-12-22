@@ -579,7 +579,7 @@ function Send-Etat {
             elseif ($r.Http -eq 401 -or $r.Http -eq 404) { $script:CodeSortie = 14 }
             else {
                 $script:CodeSortie = 15
-                if ($r.Http -eq -1) { $detail = 'Ce PC ne fait pas confiance au certificat https de la console : installez-le ici (guide, chapitre HTTPS), ou relancez l''installateur avec l''adresse en http://.' }
+                if ($r.Http -eq -1) { $detail = 'Ce PC ne reconnaît pas le certificat de la console, peut-être refait depuis : relancez l''installateur ici et saisissez le code du certificat (sur le serveur : Paramètres, Connexion chiffrée).' }
                 elseif ([string]$r.Json.error -ne '') { $detail = 'La console répond : ' + [string]$r.Json.error }
                 else { $detail = 'Réponse inattendue de la console (code HTTP ' + $r.Http + ').' }
             }
@@ -651,7 +651,7 @@ function Install-Agent {
     $chemin = Get-Chemin $console
     if ($null -eq $chemin) { throw ('La console ne répond pas à l''adresse ' + $adresse + '. Allumez le PC serveur, puis relancez.') }
     $session = Invoke-Console ($adresse + 'api.php?action=session') $chemin.Ip
-    if ($session.Http -eq -1) { throw 'Ce PC ne fait pas confiance au certificat https de la console. Installez-le sur ce PC (guide, chapitre HTTPS), ou utilisez l''adresse en http://.' }
+    if ($session.Http -eq -1) { throw 'Ce PC ne reconnaît pas le certificat de la console. Relancez l''installateur et saisissez le code du certificat (sur le serveur : Paramètres, Connexion chiffrée).' }
     $versionConsole = [string]$session.Json.data.version
     if ($versionConsole -notmatch '^\d+\.\d+\.\d+$') { throw ('Sentinelle ne répond pas à l''adresse ' + $adresse + ' (code HTTP ' + $session.Http + ').') }
     if ([Version]$versionConsole -lt [Version]'1.4.0') {

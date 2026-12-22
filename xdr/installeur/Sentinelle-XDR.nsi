@@ -3,16 +3,19 @@
 ;
 ;   Serveur               sur UN seul PC. Lance tools\Installer-XDR.ps1, qui installe la console dans IIS
 ;                         (et IIS + PHP s'ils manquent), après avoir montré ce qui va changer.
-;   Poste de consultation sur tous les autres. Un raccourci qui ouvre la console du serveur.
+;   Poste de consultation sur tous les autres. Un raccourci qui ouvre la console du serveur, et la confiance dans son
+;                         certificat HTTPS une fois le code du serveur vérifié (tools\Confiance-Https.ps1).
 ;
 ; Dans les deux cas, une case ajoute l'agent (tools\Agent-Sentinelle.ps1) : il envoie l'état de ce PC à la console.
 ;
 ; Dans les textes affichés, les espaces devant : ; ? ! et » sont insécables (U+00A0).
 ; Construction : installeur/construire.sh (NSIS 3 ; fournit VERSION, PAQUET et SORTIE).
-; Déploiement silencieux (codes de sortie : 0 réussi, 1 échec, 2 options incorrectes, 3 refusé, 4 agent non installé) :
-;   Sentinelle-XDR-Setup.exe /S /MODE=poste /SERVEUR=http://ADRESSE/xdr/ [/AGENT=1] [/BUREAU=0]
-;   Sentinelle-XDR-Setup.exe /S /MODE=serveur [/AGENT=1] [/PAREFEU=0] [/ADGUARD=1] [/BUREAU=0]
+; Déploiement silencieux (codes de sortie : 0 réussi, 1 échec, 2 options incorrectes, 3 refusé, 4 agent non installé,
+; 5 certificat de la console refusé, ce PC n'est alors pas modifié) :
+;   Sentinelle-XDR-Setup.exe /S /MODE=poste /SERVEUR=http://ADRESSE/xdr/ [/CODE=1A2B-3C4D-5E6F-7081] [/AGENT=1] [/BUREAU=0]
+;   Sentinelle-XDR-Setup.exe /S /MODE=serveur [/AGENT=1] [/HTTPS=0] [/PAREFEU=0] [/ADGUARD=1] [/BUREAU=0]
 ; Sans /AGENT=, une mise à jour silencieuse garde l'agent là où il est, et ne l'ajoute nulle part.
+; Sans /CODE=, un poste ne passe en HTTPS que s'il fait déjà confiance au certificat de la console.
 ; =============================================================================
 Unicode true
 Target amd64-unicode ; en 32 bits, PowerShell et appcmd seraient ceux de SysWOW64
@@ -56,8 +59,13 @@ Var Serveur           ; adresse du serveur, pour un poste
 Var OptPareFeu
 Var OptAdGuard
 Var OptBureau
+Var OptHttps
 Var OptAgent          ; 1 : installer ou mettre à jour l'agent, 0 : le retirer s'il est là, 2 : ne pas y toucher
 Var CodeAgent         ; code à comparer dans la console, vide si rien n'attend un accord
+Var AdresseHttps      ; adresse chiffrée que la console annonce, vide si elle n'en a pas
+Var Reconnue          ; 1 si ce PC fait déjà confiance à son certificat
+Var CodeSaisi         ; code du certificat saisi sur un poste, vide pour ne pas faire confiance
+Var CodeCertificat    ; code à saisir sur les autres appareils (serveur)
 Var ModeDonne         ; 1 si /MODE= est sur la ligne de commande
 Var DejaServeur       ; 1 si ce PC héberge déjà Sentinelle
 Var VersionPresente
@@ -82,6 +90,7 @@ Var hEtat
 Var hBarre
 Var hPlan
 Var hSuivant
+Var hCode
 
 ; -----------------------------------------------------------------------------
 ; Pages
@@ -101,6 +110,7 @@ Var hSuivant
 
 Page custom PageRole QuitterRole
 Page custom PageAdresse QuitterAdresse
+Page custom PageConfiance QuitterConfiance
 Page custom PageOptions QuitterOptions
 Page custom PageAnalyse
 
@@ -239,6 +249,23 @@ Function ${un}RetirerAgent
     RMDir "${AGENT}"
   ${EndIf}
 FunctionEnd
+
+; Ce PC ne fait plus confiance au certificat de la console. Seulement celui que Confiance-Https.ps1 a ajouté et noté.
+Function ${un}RetirerConfiance
+  ReadRegStr $1 HKLM "${CLE_PRODUIT}" "Autorite"
+  ${If} $1 != ""
+    StrCpy $R2 '"$SYSDIR\certutil.exe" -delstore Root $1'
+    Call ${un}LancerCommande
+    StrCpy $0 20000
+    Call ${un}AttendreCommande
+    ${If} $0 == "0"
+      DeleteRegValue HKLM "${CLE_PRODUIT}" "Autorite"
+      DetailPrint "Ce PC ne reconnaît plus le certificat de la console"
+    ${Else}
+      DetailPrint "Certificat de la console non retiré (code $0). S'il est encore là : certlm.msc, Autorités de certification racines de confiance, « Sentinelle XDR »"
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
 !macroend
 !insertmacro FonctionsProcessus ""
 !insertmacro FonctionsProcessus "un."
@@ -283,6 +310,7 @@ Function .onInit
   StrCpy $OptPareFeu 1
   StrCpy $OptAdGuard 0
   StrCpy $OptBureau 1
+  StrCpy $OptHttps 1
   StrCpy $Processus 0
   ReadRegStr $OptAgent HKLM "${CLE_PRODUIT}" "Agent"
   ${If} $OptAgent == ""
@@ -369,6 +397,18 @@ Function LireOptions
   !insertmacro LireOption "/PAREFEU="
   ${If} $R1 == "0"
     StrCpy $OptPareFeu 0
+  ${EndIf}
+  !insertmacro LireOption "/HTTPS="
+  ${If} $R1 == "0"
+    StrCpy $OptHttps 0
+  ${EndIf}
+  !insertmacro LireOption "/CODE="
+  ${If} $R1 != ""
+    StrCpy $CodeSaisi $R1
+    Call NettoyerCode
+    ${If} $0 != ""
+      Goto incorrect
+    ${EndIf}
   ${EndIf}
   !insertmacro LireOption "/ADGUARD="
   ${If} $R1 == "1"
@@ -526,45 +566,112 @@ Function NormaliserAdresse
   Pop $1
 FunctionEnd
 
-; Un serveur Sentinelle répond-il à l'adresse $Serveur ? Sa version dans $ServeurTrouve, vide sinon.
-Function TesterServeur
+; Demande à la console $R0 qui elle est, avec l'option $R1 de curl ; $R4 : sa réponse, vide si ce n'est pas Sentinelle
+Function DemanderConsole
+  Push $0
+  Push $1
+  StrCpy $R4 ""
+  Delete "$PLUGINSDIR\reponse.txt"
+  StrCpy $1 "api.php?action=session"
+  StrCpy $R2 '"$SYSDIR\curl.exe" -s $R1 --connect-timeout 3 -m 8 -o "$PLUGINSDIR\reponse.txt" "$R0$1"'
+  Call LancerCommande
+  StrCpy $0 10000
+  Call AttendreCommande
+  ${If} $0 == "0"
+    FileOpen $1 "$PLUGINSDIR\reponse.txt" r
+    FileRead $1 $R4
+    FileClose $1
+    ${StrStr} $0 $R4 '"needs_setup"'
+    ${If} $0 == ""
+      StrCpy $R4 ""
+    ${EndIf}
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Texte qui suit $R3 dans la réponse $R4, jusqu'au premier caractère étranger à une adresse ; dans $R5
+Function LireReponse
   Push $0
   Push $1
   Push $2
+  StrCpy $R5 ""
+  ${StrStr} $0 $R4 $R3
+  StrLen $1 $R3
+  ${Do}
+    StrCpy $2 $0 1 $1
+    ${If} $2 == ""
+      ${ExitDo}
+    ${EndIf}
+    ${StrStr} $2 "abcdefghijklmnopqrstuvwxyz0123456789.:/_~%-" $2
+    ${If} $2 == ""
+      ${ExitDo}
+    ${EndIf}
+    StrCpy $2 $0 1 $1
+    StrCpy $R5 "$R5$2"
+    IntOp $1 $1 + 1
+  ${Loop}
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Adresse $R5 sans « http:// » ni ce qui suit le nom du serveur ; dans $R5
+Function GarderHote
+  Push $0
+  Push $1
+  ${StrStr} $R5 $R5 "://"
+  StrCpy $R5 $R5 "" 3
+  StrCpy $1 0
+  ${Do}
+    StrCpy $0 $R5 1 $1
+    ${If} $0 == ""
+    ${OrIf} $0 == ":"
+    ${OrIf} $0 == "/"
+      ${ExitDo}
+    ${EndIf}
+    IntOp $1 $1 + 1
+  ${Loop}
+  StrCpy $R5 $R5 $1
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Un serveur Sentinelle répond-il à l'adresse $Serveur ? Sa version dans $ServeurTrouve, vide sinon.
+; $AdresseHttps : son adresse chiffrée, s'il en a une ; $Reconnue : 1 si ce PC fait déjà confiance à son certificat.
+Function TesterServeur
+  Push $0
   StrCpy $ServeurTrouve ""
+  StrCpy $AdresseHttps ""
+  StrCpy $Reconnue 0
   ${If} $Serveur != ""
-    StrCpy $2 "api.php?action=session"
-    Delete "$PLUGINSDIR\reponse.txt"
-    ; -k : un certificat fait maison ne doit pas empêcher de reconnaître le serveur (aucune donnée n'est envoyée)
-    StrCpy $R2 '"$SYSDIR\curl.exe" -s -k --connect-timeout 3 -m 8 -o "$PLUGINSDIR\reponse.txt" "$Serveur$2"'
-    Call LancerCommande
-    StrCpy $0 10000
-    Call AttendreCommande
-    StrCpy $1 ""
-    ${If} $0 == "0"
-      FileOpen $2 "$PLUGINSDIR\reponse.txt" r
-      FileRead $2 $1
-      FileClose $2
-      ${StrStr} $0 $1 '"needs_setup"'
-      ${StrStr} $1 $1 '"version":"'
-      ${If} $0 != ""
-      ${AndIf} $1 != ""
-        StrCpy $1 $1 "" 11
-        StrCpy $2 0
-        ${Do}
-          StrCpy $0 $1 1 $2
-          ${If} $0 == '"'
-          ${OrIf} $0 == ""
-            ${ExitDo}
-          ${EndIf}
-          IntOp $2 $2 + 1
-        ${Loop}
-        StrCpy $ServeurTrouve $1 $2
+    StrCpy $R0 $Serveur
+    StrCpy $R1 "-k" ; un certificat fait maison ne doit pas empêcher de reconnaître le serveur (aucune donnée n'est envoyée)
+    Call DemanderConsole
+    StrCpy $R3 '"version":"'
+    Call LireReponse
+    StrCpy $ServeurTrouve $R5
+    StrCpy $R3 '"secure":{"url":"'
+    Call LireReponse
+    StrCpy $0 $R5 8
+    ${If} $0 == "https://"
+      StrCpy $AdresseHttps $R5
+      ; Rien ne prouve cette réponse : l'adresse n'est suivie sans code que si elle désigne le serveur demandé
+      ; et si Windows accepte déjà son certificat.
+      Call GarderHote
+      StrCpy $0 $R5
+      StrCpy $R5 $Serveur
+      Call GarderHote
+      ${If} $R5 == $0
+        StrCpy $R0 $AdresseHttps
+        StrCpy $R1 "--ssl-no-revoke" ; une autorité faite maison n'a pas de liste de révocation
+        Call DemanderConsole
+        ${If} $R4 != ""
+          StrCpy $Reconnue 1
+        ${EndIf}
       ${EndIf}
     ${EndIf}
   ${EndIf}
-  Pop $2
-  Pop $1
   Pop $0
 FunctionEnd
 
@@ -676,12 +783,22 @@ Function PageAdresse
   ${If} $OptBureau = 1
     ${NSD_Check} $hBureau
   ${EndIf}
-  ${NSD_CreateLabel} 0 119u 100% 18u "Ce PC doit être relié au réseau de la maison (câble ou Wi-Fi). Sur un téléphone ou une tablette, il n'y a rien à installer : ouvrez cette adresse dans le navigateur."
+  ${NSD_CreateLabel} 0 119u 100% 18u "Ce PC doit être relié au réseau de la maison (câble ou Wi-Fi). Sur un téléphone ou une tablette, ouvrez simplement cette adresse dans le navigateur et suivez la page."
   Pop $0
   GetDlgItem $hSuivant $HWNDPARENT 1
-  SendMessage $hSuivant ${WM_SETTEXT} 0 "STR:&Installer"
+  Call NommerSuivant
   ${NSD_SetFocus} $hAdresse
   nsDialogs::Show
+FunctionEnd
+
+; Page de l'adresse : le code du certificat reste-t-il à demander, ou l'installation commence-t-elle ?
+Function NommerSuivant
+  ${If} $AdresseHttps != ""
+  ${AndIf} $Reconnue = 0
+    SendMessage $hSuivant ${WM_SETTEXT} 0 "STR:&Suivant >"
+  ${Else}
+    SendMessage $hSuivant ${WM_SETTEXT} 0 "STR:&Installer"
+  ${EndIf}
 FunctionEnd
 
 Function EffacerResultat
@@ -701,8 +818,15 @@ Function CliquerTester
   ${NSD_SetText} $hResultat "Test en cours..."
   System::Call 'user32::UpdateWindow(p $hResultat)' ; la fenêtre ne se redessine pas pendant le test
   Call TesterServeur
+  Call NommerSuivant
   ${If} $ServeurTrouve != ""
-    ${NSD_SetText} $hResultat "Trouvé : Sentinelle XDR $ServeurTrouve répond à cette adresse."
+    StrCpy $0 ""
+    ${If} $Reconnue = 1
+      StrCpy $0 " Ce PC reconnaît déjà son certificat (HTTPS)."
+    ${ElseIf} $AdresseHttps != ""
+      StrCpy $0 " Le code de son certificat sera demandé à l'étape suivante."
+    ${EndIf}
+    ${NSD_SetText} $hResultat "Trouvé : Sentinelle XDR $ServeurTrouve répond à cette adresse.$0"
   ${Else}
     ${NSD_SetText} $hResultat "Aucune réponse de Sentinelle. Vérifiez l'adresse, que le PC serveur est allumé et que ce PC est sur le réseau de la maison."
   ${EndIf}
@@ -730,6 +854,135 @@ Function QuitterAdresse
       Abort
       StrCpy $OptAgent 2
     ${EndIf}
+  ${EndIf}
+  ${If} $Reconnue = 1
+    StrCpy $Serveur $AdresseHttps
+    StrCpy $CodeSaisi ""
+  ${EndIf}
+FunctionEnd
+
+; -----------------------------------------------------------------------------
+; Page : code du certificat (poste de consultation, console en HTTPS que ce PC ne connaît pas encore)
+; -----------------------------------------------------------------------------
+Function PageConfiance
+  ${If} $Role != "poste"
+  ${OrIf} $AdresseHttps == ""
+  ${OrIf} $Reconnue = 1
+    StrCpy $CodeSaisi ""
+    Abort
+  ${EndIf}
+  !insertmacro MUI_HEADER_TEXT "Code du certificat" "Il prouve à ce PC qu'il parle bien à votre serveur."
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 1u 100% 26u "La console chiffre ses échanges (HTTPS) avec un certificat que votre serveur a fabriqué lui-même : ce PC ne peut pas le connaître d'avance. Il le vérifie avec le code affiché par le serveur."
+  Pop $0
+  ${NSD_CreateLabel} 0 32u 100% 9u "&Code du certificat (16 caractères) :"
+  Pop $0
+  ${NSD_CreateText} 0 43u 170u 16u "$CodeSaisi"
+  Pop $hCode
+  CreateFont $1 "Consolas" 12 700
+  SendMessage $hCode ${WM_SETFONT} $1 1
+  ${NSD_CreateLabel} 0 65u 100% 26u "Où le lire : sur le PC serveur, à la fin de l'installation ou dans Sentinelle, Paramètres > Connexion chiffrée. Il est aussi sur vos autres PC déjà passés en HTTPS : « Mes PC », bouton « Ajouter un PC »."
+  Pop $0
+  ${NSD_CreateLabel} 0 95u 100% 18u "Ne le prenez jamais dans un message, ni sur une page ouverte depuis ce PC-ci : c'est là qu'un intrus afficherait le sien."
+  Pop $0
+  ${NSD_CreateLabel} 0 119u 100% 18u "Vous ne l'avez pas ? Laissez la case vide : la console s'ouvrira sur une page d'aide, et vous pourrez relancer ce fichier plus tard."
+  Pop $hEtat
+  GetDlgItem $hSuivant $HWNDPARENT 1
+  SendMessage $hSuivant ${WM_SETTEXT} 0 "STR:&Installer"
+  ${NSD_SetFocus} $hCode
+  nsDialogs::Show
+FunctionEnd
+
+; Ne garde de $CodeSaisi que ce qui peut former un code : tirets, espaces et guillemets disparaissent.
+; $0 : message d'erreur, vide si le code est vide ou utilisable
+Function NettoyerCode
+  Push $1
+  Push $2
+  Push $3
+  StrCpy $0 ""
+  StrCpy $1 $CodeSaisi
+  StrCpy $CodeSaisi ""
+  ${Do}
+    StrCpy $2 $1 1
+    ${If} $2 == ""
+      ${ExitDo}
+    ${EndIf}
+    StrCpy $1 $1 "" 1
+    ${StrStr} $3 "0123456789ABCDEFOIL" $2 ; O, I et L : un zéro ou un un mal lus, que le script corrige
+    ${If} $3 != ""
+      StrCpy $CodeSaisi "$CodeSaisi$2"
+    ${ElseIf} $2 != "-"
+    ${AndIf} $2 != " "
+    ${AndIf} $2 != ":"
+      StrCpy $0 "Ce code contient « $2 ». Il ne comporte que des chiffres et les lettres A à F."
+    ${EndIf}
+  ${Loop}
+  StrLen $1 $CodeSaisi
+  ${If} $0 == ""
+  ${AndIf} $1 <> 0
+  ${AndIf} $1 < 16
+    StrCpy $0 "Il manque une partie du code : il compte 16 caractères, et vous en avez saisi $1."
+  ${EndIf}
+  Pop $3
+  Pop $2
+  Pop $1
+FunctionEnd
+
+Function ExtraireConfiance
+  SetDetailsPrint none
+  SetOutPath "$PLUGINSDIR"
+  File "${PAQUET}/tools/Confiance-Https.ps1"
+  Delete "$PLUGINSDIR\rapport\confiance.ini"
+  SetDetailsPrint both
+FunctionEnd
+
+; Résultat de Confiance-Https.ps1 ($0 : son code de sortie) ; $1 : message, $2 : adresse de la console en HTTPS
+Function LireConfiance
+  ReadINIStr $1 "$PLUGINSDIR\rapport\confiance.ini" "Confiance" "Message"
+  ReadINIStr $2 "$PLUGINSDIR\rapport\confiance.ini" "Confiance" "Adresse"
+  ${If} $1 == ""
+    StrCpy $1 "Windows a empêché la vérification (code $0) : le Contrôle intelligent des applications ou une règle de sécurité bloque les scripts non signés."
+  ${EndIf}
+FunctionEnd
+
+; Retour à la case du code après une erreur, son contenu sélectionné : la frappe suivante le remplace
+Function RetourAuCode
+  ${NSD_SetFocus} $hCode
+  SendMessage $hCode ${EM_SETSEL} 0 -1
+FunctionEnd
+
+Function QuitterConfiance
+  ${NSD_GetText} $hCode $CodeSaisi
+  Call NettoyerCode
+  ${If} $0 != ""
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$0"
+    Call RetourAuCode
+    Abort
+  ${EndIf}
+  ${If} $CodeSaisi == ""
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Continuer sans vérifier le certificat du serveur ?$\r$\n$\r$\nLe navigateur affichera un avertissement à chaque ouverture de la console, et l'état de ce PC partira sans chiffrement.$\r$\n$\r$\nPour y remédier plus tard, relancez ce fichier avec le code." IDYES sans
+    Call RetourAuCode
+    Abort
+    sans:
+    Return
+  ${EndIf}
+  ${NSD_SetText} $hEtat "Vérification en cours, patientez..."
+  System::Call 'user32::RedrawWindow(p $HWNDPARENT, p 0, p 0, i 0x185)' ; la fenêtre ne se redessine pas pendant la vérification
+  Call ExtraireConfiance
+  StrCpy $R2 '${POWERSHELL} -File "$PLUGINSDIR\Confiance-Https.ps1" -Serveur "$Serveur" -Code "$CodeSaisi" -Verifier -Rapport "$PLUGINSDIR\rapport"'
+  Call LancerCommande
+  StrCpy $0 90000
+  Call AttendreCommande
+  ${NSD_SetText} $hEtat ""
+  ${If} $0 != "0"
+    Call LireConfiance
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$1$\r$\n$\r$\nRien n'a été modifié sur ce PC."
+    Call RetourAuCode
+    Abort
   ${EndIf}
 FunctionEnd
 
@@ -803,6 +1056,9 @@ Function OptionsScript
   StrCpy $R1 ""
   ${If} $OptPareFeu != 1
     StrCpy $R1 "-SansPareFeu "
+  ${EndIf}
+  ${If} $OptHttps != 1
+    StrCpy $R1 "$R1-SansHttps "
   ${EndIf}
   ${If} $OptAdGuard = 1
     StrCpy $R1 "$R1-AdGuard"
@@ -1018,7 +1274,35 @@ Function GererAgent
   ${EndIf}
 FunctionEnd
 
+; Passe à l'adresse chiffrée de la console, après avoir vérifié le code de son certificat
+Function EtablirConfiance
+  ${If} ${Silent} ; aucune page n'a interrogé le serveur
+    Call TesterServeur
+    ${If} $Reconnue = 1
+      StrCpy $Serveur $AdresseHttps
+    ${EndIf}
+  ${EndIf}
+  ${If} $CodeSaisi != ""
+    DetailPrint "Certificat de la console"
+    Call ExtraireConfiance
+    StrCpy $R1 '"$PLUGINSDIR\Confiance-Https.ps1" -Serveur "$Serveur" -Code "$CodeSaisi"'
+    Call ExecuterScript
+    Call LireConfiance
+    ${If} $0 != "0"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$1$\r$\n$\r$\nL'installation s'arrête ici, sans rien modifier sur ce PC. Pour vous passer du HTTPS, relancez ce fichier et laissez la case du code vide." /SD IDOK
+      SetErrorLevel 5
+      Abort "Installation interrompue."
+    ${EndIf}
+    StrCpy $Serveur $2
+    StrCpy $Reconnue 1
+  ${ElseIf} $AdresseHttps != ""
+  ${AndIf} $Reconnue = 0
+    DetailPrint "Certificat de la console non vérifié : aucun code n'a été donné"
+  ${EndIf}
+FunctionEnd
+
 Function InstallerPoste
+  Call EtablirConfiance
   StrCpy $AdresseOuvrir $Serveur
   Call EnregistrerProgramme
   !insertmacro SupprimerRaccourcis
@@ -1034,6 +1318,11 @@ Function InstallerPoste
   Call GererAgent
   StrCpy $TitreFin "Ce PC est prêt"
   StrCpy $TexteFin "$TexteFin.$\r$\n$\r$\nIl ouvre la console du serveur :$\r$\n$AdresseOuvrir$\r$\n$\r$\nConnectez-vous avec le mot de passe choisi sur le serveur."
+  ${If} $AdresseHttps != ""
+  ${AndIf} $Reconnue = 0
+    StrCpy $TitreFin "Il reste une étape"
+    StrCpy $TexteFin "Ce PC n'a pas vérifié le certificat du serveur : le raccourci « ${NOM} » ouvrira une page d'aide, et le navigateur affichera un avertissement.$\r$\n$\r$\nPour terminer, relancez ce fichier avec le code du certificat (sur le serveur : Paramètres > Connexion chiffrée)."
+  ${EndIf}
 FunctionEnd
 
 Function InstallerServeur
@@ -1045,6 +1334,7 @@ Function InstallerServeur
   CreateDirectory "$INSTDIR\journaux"
   SetDetailsPrint both
   StrCpy $Serveur ""
+  Call RetirerConfiance ; ce PC était le poste d'un autre serveur
   Call EnregistrerProgramme
 
   Call OptionsScript
@@ -1062,6 +1352,8 @@ Function InstallerServeur
 
   ReadINIStr $AdresseOuvrir "$PLUGINSDIR\rapport\resume.ini" "Resultat" "AdresseLocale"
   ReadINIStr $Serveur "$PLUGINSDIR\rapport\resume.ini" "Resultat" "AdresseMaison"
+  ReadINIStr $CodeCertificat "$PLUGINSDIR\rapport\resume.ini" "Resultat" "CodeHttps"
+  ReadINIStr $3 "$PLUGINSDIR\rapport\resume.ini" "Resultat" "AdresseGuide"
   ReadINIStr $Avertissements "$PLUGINSDIR\rapport\resume.ini" "Resultat" "Avertissements"
   ${If} $AdresseOuvrir == ""
     StrCpy $AdresseOuvrir "http://localhost/xdr/"
@@ -1084,9 +1376,16 @@ Function InstallerServeur
 
   Call GererAgent
   StrCpy $TitreFin "Le serveur est en service"
-  StrCpy $TexteFin "Sur les autres PC, lancez ce même fichier, choisissez « Poste de consultation » et indiquez :$\r$\n$Serveur"
-  ${If} $DejaServeur != 1
-    StrCpy $TexteFin "$TexteFin$\r$\n$\r$\nOuvrez d'abord Sentinelle sur CE PC : le mot de passe se choisit uniquement ici."
+  ${If} $CodeCertificat != "" ; quatre à six lignes au plus : deux codes s'affichent dessous
+    StrCpy $TexteFin "Autres PC : lancez ce même fichier, « Poste de consultation ».$\r$\nTéléphones, tablettes : ouvrez $3"
+    ${If} $DejaServeur != 1
+      StrCpy $TexteFin "D'abord sur CE PC : ouvrez Sentinelle et choisissez le mot de passe, il ne se choisit qu'ici.$\r$\n$TexteFin"
+    ${EndIf}
+  ${Else}
+    StrCpy $TexteFin "Sur les autres PC, lancez ce même fichier, choisissez « Poste de consultation » et indiquez :$\r$\n$Serveur"
+    ${If} $DejaServeur != 1
+      StrCpy $TexteFin "$TexteFin$\r$\n$\r$\nOuvrez d'abord Sentinelle sur CE PC : le mot de passe se choisit uniquement ici."
+    ${EndIf}
   ${EndIf}
   ${If} $Avertissements > 0
     StrCpy $TexteFin "$TexteFin$\r$\n$\r$\n$Avertissements point(s) à regarder : menu Démarrer > ${NOM} > Journaux d'installation."
@@ -1096,17 +1395,37 @@ FunctionEnd
 ; -----------------------------------------------------------------------------
 ; Dernière page
 ; -----------------------------------------------------------------------------
+; Un code en grand sous son explication, à la hauteur HAUT (unités de boîte de dialogue)
+!macro MontrerCode HAUT TEXTE HAUTEUR_TEXTE CODE
+  ${NSD_CreateLabel} 120u ${HAUT}u 195u ${HAUTEUR_TEXTE}u "${TEXTE}"
+  Pop $0
+  SetCtlColors $0 "" "${MUI_BGCOLOR}"
+  IntOp $1 ${HAUT} + ${HAUTEUR_TEXTE}
+  ${NSD_CreateLabel} 120u $1u 195u 15u "${CODE}"
+  Pop $0
+  SetCtlColors $0 "" "${MUI_BGCOLOR}"
+  CreateFont $1 "Consolas" 14 700
+  SendMessage $0 ${WM_SETFONT} $1 1
+!macroend
+
 Function MontrerFin
-  ${If} $CodeAgent != "" ; le code à comparer dans la console s'affiche en grand
+  ${If} $CodeCertificat != "" ; serveur en HTTPS : le code que les autres appareils demanderont
+    !insertmacro PlacerControle $mui.FinishPage.Title 120 10 195 18
+    ${If} $CodeAgent != ""
+      !insertmacro PlacerControle $mui.FinishPage.Text 120 30 195 72
+      !insertmacro MontrerCode 103 "Code du certificat, à saisir sur les autres appareils :" 9 "$CodeCertificat"
+      !insertmacro MontrerCode 129 "Code de CE PC, à accepter dans « Mes PC » :" 9 "$CodeAgent"
+      !insertmacro PlacerControle $mui.FinishPage.Run 120 156 195 10
+      !insertmacro PlacerControle $mui.FinishPage.ShowReadme 120 170 195 10
+    ${Else}
+      !insertmacro PlacerControle $mui.FinishPage.Text 120 36 195 82
+      !insertmacro MontrerCode 121 "Code du certificat, à saisir sur les autres appareils :" 9 "$CodeCertificat"
+      !insertmacro PlacerControle $mui.FinishPage.Run 120 152 195 10
+      !insertmacro PlacerControle $mui.FinishPage.ShowReadme 120 167 195 10
+    ${EndIf}
+  ${ElseIf} $CodeAgent != "" ; le code à comparer dans la console s'affiche en grand
     !insertmacro PlacerControle $mui.FinishPage.Text 120 40 195 78
-    ${NSD_CreateLabel} 120u 120u 195u 17u "Pour suivre l'état de ce PC, ouvrez « Mes PC » dans la console et acceptez-le s'il y porte ce code :"
-    Pop $0
-    SetCtlColors $0 "" "${MUI_BGCOLOR}"
-    ${NSD_CreateLabel} 120u 138u 195u 15u "$CodeAgent"
-    Pop $0
-    SetCtlColors $0 "" "${MUI_BGCOLOR}"
-    CreateFont $1 "Consolas" 15 700
-    SendMessage $0 ${WM_SETFONT} $1 1
+    !insertmacro MontrerCode 120 "Pour suivre l'état de ce PC, ouvrez « Mes PC » dans la console et acceptez-le s'il y porte ce code :" 18 "$CodeAgent"
     !insertmacro PlacerControle $mui.FinishPage.Run 120 158 195 10
     !insertmacro PlacerControle $mui.FinishPage.ShowReadme 120 172 195 10
   ${ElseIf} $Role == "serveur"
@@ -1151,9 +1470,9 @@ Function un.onInit
     ${If} $0 == ""
       StrCpy $0 "C:\SentinelleDonnees"
     ${EndIf}
-    StrCpy $TexteFin "La console, sa tâche planifiée et ses raccourcis seront retirés : le réseau ne sera plus surveillé et les horaires de coupure ne seront plus appliqués.$\r$\n$\r$\nSont conservés : vos données ($0), IIS, PHP, AdGuard Home et les règles du pare-feu."
+    StrCpy $TexteFin "La console, son certificat HTTPS, ses tâches planifiées et ses raccourcis seront retirés : le réseau ne sera plus surveillé et les horaires de coupure ne seront plus appliqués.$\r$\n$\r$\nSont conservés : vos données ($0), IIS, PHP, AdGuard Home et les autres règles du pare-feu."
   ${Else}
-    StrCpy $TexteFin "Le raccourci vers la console sera retiré de ce PC. Le serveur n'est pas modifié."
+    StrCpy $TexteFin "Le raccourci vers la console sera retiré de ce PC, et le certificat du serveur n'y sera plus reconnu. Le serveur n'est pas modifié."
   ${EndIf}
   ${If} ${FileExists} "${AGENT}\Agent-Sentinelle.ps1"
     StrCpy $TexteFin "$TexteFin$\r$\n$\r$\nL'agent sera retiré aussi : l'état de ce PC ne sera plus suivi."
@@ -1180,6 +1499,7 @@ Section "Uninstall"
     ${EndIf}
   ${EndIf}
   suite:
+  Call un.RetirerConfiance
   !insertmacro SupprimerRaccourcis
   RMDir /r "$INSTDIR\paquet"
   RMDir /r "$INSTDIR\journaux"

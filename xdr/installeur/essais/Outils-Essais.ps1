@@ -1,6 +1,6 @@
 ﻿<#
-    Outils communs aux essais automatiques sur Windows : contrôles, journaux, requêtes, faux serveur Sentinelle, agent.
-    Chargé par Essayer-Installateur.ps1, Essayer-Agent.ps1 et Essayer-Suivi.ps1, qui fournissent $Dossier et $Resultats.
+    Outils communs aux essais automatiques sur Windows : contrôles, journaux, requêtes, faux serveur Sentinelle, agent, HTTPS.
+    Chargé par les quatre essais (Essayer-….ps1), qui fournissent $Dossier et $Resultats.
 #>
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -83,19 +83,37 @@ function Conclure {
 function Regler-FauxServeur([string]$Version, [int]$Code = 401, [string]$Reponse = '{"ok":false,"error":"Session expirée : reconnectez-vous.","code":"auth"}') {
     [System.IO.File]::WriteAllLines((Join-Path $script:DossierFaux 'reglage.txt'), @($Version, [string]$Code, $Reponse))
 }
-function Ouvrir-FauxServeur([int]$Port) {
+# Adresse chiffrée que le faux serveur annonce ('' : aucune), et certificat qu'il donne
+function Regler-FauxHttps([string]$Adresse, [byte[]]$Certificat = @()) {
+    [System.IO.File]::WriteAllText((Join-Path $script:DossierFaux 'https.txt'), $Adresse)
+    [System.IO.File]::WriteAllBytes((Join-Path $script:DossierFaux 'certificat.der'), $Certificat)
+}
+function Ouvrir-FauxServeur([int]$Port, [int]$PortHttps = 0) {
     $script:DossierFaux = Join-Path $env:RUNNER_TEMP ('faux-serveur-' + $Port)
     New-Item -ItemType Directory -Path $script:DossierFaux -Force | Out-Null
     Regler-FauxServeur '1.2.2'
-    $script:Faux = Start-Job -ArgumentList $Port, $script:DossierFaux {
-        param($Port, $Dossier)
+    Regler-FauxHttps ''
+    $script:Faux = Start-Job -ArgumentList $Port, $PortHttps, $script:DossierFaux {
+        param($Port, $PortHttps, $Dossier)
         [System.IO.File]::WriteAllText((Join-Path $Dossier 'processus.txt'), [string]$PID)
         $h = New-Object System.Net.HttpListener
-        $h.Prefixes.Add('http://+:' + $Port + '/'); $h.Start()
+        $h.Prefixes.Add('http://+:' + $Port + '/')
+        if ($PortHttps -gt 0) { $h.Prefixes.Add('https://+:' + $PortHttps + '/') } # avec le certificat que l'essai a relié à ce port
+        $h.Start()
         while ($true) {
             $c = $h.GetContext()
             $reglage = [System.IO.File]::ReadAllLines((Join-Path $Dossier 'reglage.txt'))
-            $texte = '{"ok":true,"data":{"needs_setup":false,"setup_allowed":false,"authenticated":false,"version":"' + $reglage[0] + '"}}'
+            $https = [System.IO.File]::ReadAllText((Join-Path $Dossier 'https.txt'))
+            $secure = 'null'
+            if ($https -ne '') { $secure = '{"url":"' + $https + '","ok":true}' }
+            $texte = '{"ok":true,"data":{"needs_setup":false,"setup_allowed":false,"authenticated":false,"version":"' + $reglage[0] + '","secure":' + $secure + '}}'
+            if ($c.Request.Url.Query -eq '?action=certificat') {
+                $octets = [System.IO.File]::ReadAllBytes((Join-Path $Dossier 'certificat.der'))
+                $c.Response.ContentType = 'application/x-x509-ca-cert'
+                $c.Response.OutputStream.Write($octets, 0, $octets.Length)
+                $c.Response.Close()
+                continue
+            }
             if ($c.Request.HttpMethod -eq 'POST') {
                 $lecteur = New-Object System.IO.StreamReader($c.Request.InputStream)
                 [System.IO.File]::WriteAllText((Join-Path $Dossier 'message.json'), $lecteur.ReadToEnd())
@@ -202,6 +220,29 @@ function Controler-SansAgent([string]$Quand) {
     if (Cle-Agent) { $restes += 'clé' }
     Verifier ('aucune trace de l''agent ' + $Quand) ($restes.Count -eq 0) ($restes -join ', ')
 }
+
+# =============================================================================
+# HTTPS de la console
+# =============================================================================
+
+function Lister-Autorites { return @(Get-ChildItem -LiteralPath 'Cert:\LocalMachine\Root' | Where-Object { $_.Subject -like 'CN=Sentinelle XDR - *' }) }
+# Fichiers où Windows garde les clés du site : leur nom y est écrit en clair
+function Lister-ClesHttps {
+    return @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramData 'Microsoft\Crypto\Keys') -Force | Where-Object {
+            [System.Text.Encoding]::Unicode.GetString([System.IO.File]::ReadAllBytes($_.FullName)) -match 'Sentinelle-XDR-HTTPS-' -or
+            [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($_.FullName)) -match 'Sentinelle-XDR-HTTPS-'
+        })
+}
+function Controler-SansHttps([string]$Quand) {
+    $restes = @()
+    foreach ($c in Get-ChildItem -LiteralPath 'Cert:\LocalMachine\My' | Where-Object { $_.Issuer -like 'CN=Sentinelle XDR - *' }) { $restes += 'certificat ' + $c.Thumbprint }
+    foreach ($c in Lister-Autorites) { $restes += 'autorité ' + $c.Thumbprint }
+    foreach ($f in Lister-ClesHttps) { $restes += 'clé ' + $f.Name }
+    if ($null -ne (Get-ScheduledTask -TaskName 'Sentinelle XDR - Certificat HTTPS' -ErrorAction SilentlyContinue)) { $restes += 'tâche' }
+    if ($null -ne (Get-NetFirewallRule -DisplayName 'Sentinelle XDR - HTTPS*' -ErrorAction SilentlyContinue)) { $restes += 'règle de pare-feu' }
+    Verifier ('aucune trace du HTTPS ' + $Quand) ($restes.Count -eq 0) ($restes -join ', ')
+}
+
 # Processeur consommé jusqu'ici par chaque programme
 function Mesurer-Processeur {
     $temps = @{}

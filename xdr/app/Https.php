@@ -73,14 +73,14 @@ final class Https
 
     /**
      * HTTPS répond-il vraiment ? Le serveur se connecte à lui-même et contrôle le certificat présenté, comme le ferait un autre
-     * appareil. Renvoie ['ok', 'error', 'until' => fin du certificat présenté] ; résultat gardé cinq minutes.
+     * appareil. Renvoie ['ok', 'error', 'until' => fin du certificat présenté] ; résultat gardé cinq minutes, vingt secondes si c'est une panne.
      */
     public static function status(bool $now = false): array
     {
         $c = self::config();
         if ($c === null) return ['ok' => false, 'error' => 'HTTPS n\'est pas en place', 'until' => 0];
-        return cache_get('https', $now ? 0 : 300, static function () use ($c): array {
-            $ko = static fn(string $why): array => ['ok' => false, 'error' => $why, 'until' => 0];
+        $s = cache_get('https', $now ? 0 : 300, static function () use ($c): array {
+            $ko = static fn(string $why): array => ['ok' => false, 'error' => $why, 'until' => 0, 'at' => time()];
             if (self::certificate() === null) return $ko('le certificat a disparu du dossier « certs »');
             $tls = stream_context_create(['ssl' => ['cafile' => self::file(), 'peer_name' => 'localhost', 'capture_peer_cert' => true]]);
             $errno = 0;
@@ -98,8 +98,9 @@ final class Https
             }
             $x = openssl_x509_parse(stream_context_get_params($s)['options']['ssl']['peer_certificate']);
             fclose($s);
-            return ['ok' => true, 'error' => '', 'until' => (int)($x['validTo_time_t'] ?? 0)];
+            return ['ok' => true, 'error' => '', 'until' => (int)($x['validTo_time_t'] ?? 0), 'at' => time()];
         });
+        return $s['ok'] || $now || $s['at'] > time() - 20 ? $s : self::status(true);
     }
 
     /** Pour la page de connexion et l'installateur : où continuer en chiffré. Le code du certificat est réservé aux connexions sûres. */

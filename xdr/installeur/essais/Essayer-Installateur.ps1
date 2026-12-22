@@ -32,6 +32,7 @@ function Installer-Ecran([string]$Photo, [bool]$Agent) {
     Verifier ('installation terminée en ' + [int]$chrono.Elapsed.TotalSeconds + ' s') $reussi $fin.Texte
     Montrer-Journal
     if ($Agent -and $reussi) { Verifier 'code de ce PC affiché en grand' ($null -ne (Wait-Texte ('^' + (Lire-Reglages).code + '$') 5)) }
+    if ($reussi) { Verifier 'code du certificat affiché en grand, celui du journal' ($script:Journal -match 'CODE DU CERTIFICAT[^\r\n]* : ([0-9A-F]{4}(-[0-9A-F]{4}){3})' -and $null -ne (Wait-Texte ('^' + $Matches[1] + '$') 5)) }
     [void](Push-Bouton '^Ouvrir Sentinelle' 3); [void](Push-Bouton '^Lire le tutoriel' 3); [void](Push-Bouton '^(Fermer|OK)$')
     Verifier 'fermeture de l''assistant' ($script:Assistant.WaitForExit(30000) -and $script:Assistant.ExitCode -eq 0) $script:Assistant.ExitCode
     return $reussi
@@ -71,9 +72,12 @@ function Controler-Serveur([bool]$MotDePasseACreer) {
     $limite = (Get-Date).AddSeconds(100)
     do { Start-Sleep -Seconds 4; $tache = Get-ScheduledTaskInfo -TaskName 'Sentinelle XDR' } until ($tache.LastTaskResult -eq 0 -or (Get-Date) -gt $limite)
     Verifier 'analyse programmée chaque minute, dernier résultat 0' ($tache.LastTaskResult -eq 0) $tache.LastTaskResult
-    $larges = @(Get-NetFirewallPortFilter | Where-Object { $_.Protocol -eq 'TCP' -and @($_.LocalPort) -contains '80' } | Get-NetFirewallRule |
+    $larges = @(Get-NetFirewallPortFilter | Where-Object { $_.Protocol -eq 'TCP' -and (@($_.LocalPort) -contains '80' -or @($_.LocalPort) -contains '443') } | Get-NetFirewallRule |
         Where-Object { [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Allow' -and [string]$_.Enabled -eq 'True' -and @(($_ | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any' })
-    Verifier 'port 80 ouvert au seul réseau de la maison' ($larges.Count -eq 0) (@($larges | ForEach-Object { $_.DisplayName }) -join ', ')
+    Verifier 'ports 80 et 443 ouverts au seul réseau de la maison' ($larges.Count -eq 0) (@($larges | ForEach-Object { $_.DisplayName }) -join ', ')
+    $adresse = (Get-ItemProperty $cleProduit).Serveur
+    $r = Demander ($adresse + 'api.php?action=session')
+    Verifier ('depuis le réseau, en HTTPS : ' + $adresse) ($adresse -match '^https://\d+\.\d+\.\d+\.\d+/xdr/$' -and $r.Texte -match '"setup_allowed":false' -and $r.Texte -match '"https":true') ($adresse + ' ' + $r.Code + ' ' + $r.Texte)
     $config = Natif $appcmd @('list', 'config', '/section:system.webServer/fastCgi')
     Verifier 'une seule déclaration de PHP dans IIS' ([regex]::Matches($config, 'php-cgi\.exe').Count -eq 1) $config
     $console = Raccourci (Join-Path $menu 'Sentinelle XDR\Sentinelle XDR.lnk')
@@ -112,7 +116,7 @@ Write-Host $plan
 Verifier 'simulation réussie' ($code -eq 0) $code
 $motifIis = 'activer IIS, le serveur web'
 if ($iisAuDepart) { $motifIis = 'activer les fonctionnalités d.IIS qui manquent' }
-Verifier 'le plan annonce IIS, PHP, Visual C++ et AdGuard Home' ($plan -match $motifIis -and $plan -match 'PHP 8\.5' -and $plan -match 'Visual C\+\+' -and $plan -match 'AdGuard Home')
+Verifier 'le plan annonce IIS, PHP, Visual C++, AdGuard Home et HTTPS' ($plan -match $motifIis -and $plan -match 'PHP 8\.5' -and $plan -match 'Visual C\+\+' -and $plan -match 'AdGuard Home' -and $plan -match 'chiffrer l.accès à la console \(HTTPS')
 Verifier 'rien n''a été modifié' (-not (Test-Path 'C:\PHP') -and -not (Test-Path 'C:\SentinelleDonnees') -and ($null -ne (Get-Service W3SVC -ErrorAction SilentlyContinue)) -eq $iisAuDepart)
 
 # =============================================================================
@@ -218,7 +222,6 @@ foreach ($action in @('overview', 'devices', 'traffic', 'alerts', 'access', 'exp
     Verifier ('page ' + $action) ($r.Code -eq 200 -and $r.Texte -match '^\{"ok":true') ([string]$r.Code + ' ' + $r.Texte)
 }
 $adresse = (Get-ItemProperty $cleProduit).Serveur
-Verifier ('depuis le réseau : ' + $adresse) ($adresse -match '^http://\d+\.\d+\.\d+\.\d+/xdr/$' -and (Demander ($adresse + 'api.php?action=session')).Texte -match '"setup_allowed":false') $adresse
 Verifier 'contrôle interne refusé depuis le réseau' ((Demander ($adresse + 'api.php?action=health')).Code -eq 403)
 
 Titre 'Mise à jour en silence, sans aucune option de rôle'
@@ -250,6 +253,7 @@ Verifier 'tâche planifiée retirée' ($null -eq (Get-ScheduledTask -TaskName 'S
 Verifier 'pool retiré' ((Natif $appcmd @('list', 'apppool')) -notmatch 'SentinelleXDR')
 Verifier 'programme et raccourcis retirés' (-not (Test-Path $programme) -and -not (Test-Path $cleDesinstallation) -and @(Get-ChildItem $menu, $bureau -Filter 'Sentinelle*').Count -eq 0)
 Controler-SansAgent 'après la désinstallation du serveur'
+Controler-SansHttps 'après la désinstallation du serveur'
 Verifier 'données, IIS et PHP conservés' ((Test-Path 'C:\SentinelleDonnees\xdr.sqlite') -and (Get-Service W3SVC).Status -eq 'Running' -and (Test-Path 'C:\PHP\php-cgi.exe'))
 
 Titre 'Réinstallation : les données sont retrouvées'
@@ -403,5 +407,6 @@ Titre 'Retrait de Sentinelle, à côté des autres applications'
 Retirer-EnSilence
 Verifier 'données conservées' (Test-Path -LiteralPath ($dossierDonnees + '\xdr.sqlite'))
 Controler-Autres 'après la désinstallation'
+Controler-SansHttps 'après la désinstallation'
 
 Conclure

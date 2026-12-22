@@ -1,5 +1,5 @@
 # Construit l'installateur Windows de Sentinelle XDR (.exe) et le ZIP, puis les essaie sur de vrais Windows neufs :
-# installation, mise à jour, AdGuard Home, agent des PC, désinstallation (voir xdr/installeur/essais/).
+# installation, mise à jour, AdGuard Home, agent des PC, HTTPS, désinstallation (voir xdr/installeur/essais/).
 # Les fichiers construits et les photos des pages sont dans « Artifacts », en bas de la page de chaque exécution.
 name: Sentinelle XDR – installateur Windows
 
@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        essai: [Installateur, Agent, Suivi]
+        essai: [Installateur, Agent, Suivi, Https]
         systeme:
           - { nom: Windows 11, image: windows-11-arm }
           - { nom: Windows Server, image: windows-latest }

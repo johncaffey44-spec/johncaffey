@@ -1,7 +1,7 @@
 ﻿<#
     Essai de l'agent avec la vraie console, dans IIS, lancé par .github/workflows/sentinelle-installateur.yml sur des machines
     jetables : accord donné, pare-feu coupé, virus d'essai EICAR, exclusion ajoutée, antivirus coupé, mise à jour, départ de
-    l'agent, console en HTTPS avec les commandes du guide.
+    l'agent, rapports envoyés en HTTPS.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Dossier,   # contient le .exe et le .zip construits
@@ -192,41 +192,26 @@ Controler-Agent 0
 Verifier 'toujours reconnu comme le serveur, qu''on ne propose pas d''isoler' ((Premier-Pc).server) (Premier-Pc).ip
 
 # =============================================================================
-Titre 'README.md : HTTPS pour la console'
-$guide = [System.IO.File]::ReadAllText($dossierZip + '\xdr\README.md') -replace "`r"
-$chapitre = [regex]::Match($guide, '(?s)### HTTPS pour la console.*?\n---\n').Value
-$lignes = @([regex]::Match($chapitre, '(?s)```powershell\n(.*?)\n```').Groups[1].Value -split "`n")
-$confiance = [regex]::Match($chapitre, '(?m)^certutil .*$').Value
-Verifier 'commandes du guide trouvées' ($lignes.Count -eq 4 -and $lignes[3] -match '^Import-Certificate' -and $confiance -ne '') ($lignes -join ' | ')
-foreach ($ligne in $lignes[0..2]) { Write-Host ('  > ' + $ligne); Invoke-Expression $ligne | Out-Null }
-# Étape 2 du guide, faite à la main dans le Gestionnaire IIS
-Write-Host ('  ' + (Natif 'netsh.exe' @('http', 'add', 'sslcert', 'ipport=0.0.0.0:443', ('certhash=' + $c.Thumbprint), 'appid={4dc3e181-e14b-4a21-b022-59fc669b0914}', 'certstorename=MY')))
-Write-Host ('  ' + (Natif $appcmd @('set', 'site', '/site.name:Default Web Site', "/+bindings.[protocol='https',bindingInformation='*:443:']")))
+Titre 'Agent en HTTPS'
+$conseil = 'sans chiffrement'
+Verifier 'rapport reçu en clair : la console conseille de passer en HTTPS' (@((Premier-Pc).advice | Where-Object { $_ -match $conseil }).Count -eq 1) (@((Premier-Pc).advice) -join ' | ')
 $https = 'https://' + $ip + '/xdr/'
 $avant = (Lire-Reglages).serveur
+$autorite = @(Lister-Autorites)[0]
+Remove-Item -LiteralPath $autorite.PSPath -Force # comme sur un PC qui ne connaît pas encore le serveur
 Verifier 'certificat inconnu de ce PC : refus, code 1' ((Lancer-Agent ('-Installer -Serveur ' + $https)) -eq 1)
-Verifier 'le message parle du certificat' ($script:Dit -match 'certificat https') $script:Dit
+Verifier 'le message dit quoi faire' ($script:Dit -match 'saisissez le code du certificat') $script:Dit
 Verifier 'l''agent déjà installé n''a pas bougé' ((Lire-Reglages).serveur -eq $avant) (Lire-Reglages).serveur
-Push-Location 'C:\'
-Write-Host (Natif 'cmd.exe' @('/c', $confiance))
-Pop-Location
+$magasin = New-Object System.Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
+$magasin.Open('ReadWrite'); $magasin.Add($autorite); $magasin.Close()
 Verifier 'adresse IP en https' ((Lancer-Agent ('-Installer -Serveur ' + $https)) -eq 0 -and (Lire-Reglages).serveur -eq $https) $script:Dit
 Controler-Agent 0
+Verifier 'le conseil disparaît' (@((Premier-Pc).advice | Where-Object { $_ -match $conseil }).Count -eq 0) (@((Premier-Pc).advice) -join ' | ')
 Verifier 'nom du PC en https' ((Lancer-Agent ('-Installer -Serveur https://' + $env:COMPUTERNAME + '/xdr/')) -eq 0) $script:Dit
 Controler-Agent 0
 # l'agent se connecte à l'adresse IP qu'il a vérifiée, mais le certificat doit porter le nom demandé
 Add-Content -LiteralPath (Join-Path $env:windir 'System32\drivers\etc\hosts') -Value ("`r`n" + $ip + ' autre-nom.test') -Encoding ASCII
-Verifier 'autre nom de ce PC, absent du certificat : refus' ((Lancer-Agent '-Installer -Serveur https://autre-nom.test/xdr/') -eq 1 -and $script:Dit -match 'certificat https') $script:Dit
-$edge = @(@(${env:ProgramFiles(x86)}, $env:ProgramFiles) | ForEach-Object { Join-Path $_ 'Microsoft\Edge\Application\msedge.exe' } | Where-Object { Test-Path $_ })[0]
-$vu = Join-Path $env:TEMP 'edge.html'
-foreach ($adresse in @($https, ('https://' + $env:COMPUTERNAME + '/xdr/'))) {
-    $p = Start-Process -FilePath $edge -ArgumentList ('--headless=new --do-not-de-elevate --disable-gpu --no-first-run --user-data-dir="' + (Join-Path $env:TEMP 'edge') + '" --virtual-time-budget=5000 --dump-dom ' + $adresse) -RedirectStandardOutput $vu -PassThru
-    if (-not $p.WaitForExit(90000)) { $p.Kill() }
-    Start-Sleep -Seconds 2
-    $html = [string](Get-Content -LiteralPath $vu -Raw -Encoding UTF8) # lecture possible même si Edge tient encore le fichier
-    Verifier ('Edge ouvre ' + $adresse + ' sans avertissement') ($html -match '<title>[^<]*Sentinelle' -and $html -notmatch 'ERR_CERT') $html.Substring(0, [Math]::Min(300, $html.Length))
-}
-Invoke-Expression $lignes[3] | Out-Null
+Verifier 'autre nom de ce PC, absent du certificat : refus' ((Lancer-Agent '-Installer -Serveur https://autre-nom.test/xdr/') -eq 1 -and $script:Dit -match 'ne reconnaît pas le certificat') $script:Dit
 
 Titre 'Désinstallation du serveur : l''agent part avec lui'
 [void](Lancer $desinstaller '/S')
@@ -234,5 +219,6 @@ $limite = (Get-Date).AddSeconds(90)
 while ((Test-Path $programme) -and (Get-Date) -lt $limite) { Start-Sleep -Milliseconds 500 }
 Verifier 'programme retiré' (-not (Test-Path $programme) -and -not (Test-Path $cleProduit))
 Controler-SansAgent 'à la fin'
+Controler-SansHttps 'à la fin'
 
 Conclure
