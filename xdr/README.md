@@ -125,8 +125,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\Installer-XDR.ps1 -Sim
 | Option | Effet |
 |---|---|
 | `-Simulation` | analyse et affiche le plan, sans rien modifier |
-| `-DossierDonnees D:\SentinelleDonnees` | range les données ailleurs (un autre disque, par exemple) |
-| `-DossierSite`, `-NomSite`, `-NomPool`, `-DossierPHP` | autre dossier, site IIS, pool, ou PHP ailleurs que dans celui d'IIS |
+| `-DossierDonnees D:\SentinelleDonnees` | range les données ailleurs (un autre disque, par exemple) ; les mises à jour gardent ce dossier, même avec le .exe |
+| `-DossierSite`, `-NomSite`, `-NomPool`, `-DossierPHP` | autre dossier, site IIS, pool, ou PHP ailleurs que dans celui d'IIS. À redonner à chaque mise à jour, avec le ZIP |
 | `-SansPareFeu` | ne touche ni au pare-feu ni au profil réseau |
 | `-AdGuard` / `-SansAdGuard` | installe AdGuard Home sans question / ne le propose pas |
 | `-SansExtensions` | ne modifie jamais `php.ini` |
@@ -310,7 +310,7 @@ Sentinelle a les clés de votre réseau : elle est conçue comme une cible.
 
 ## Mise à jour de Sentinelle
 
-Sur le serveur, lancez le nouveau `Sentinelle-XDR-Setup-….exe` (ou l'`INSTALLER.cmd` du nouveau ZIP) : les fichiers sont remplacés ; les données (`C:\SentinelleDonnees`) et `config\config.php` sont conservés. Les postes de consultation n'ont rien à mettre à jour : ils ouvrent la console du serveur.
+Sur le serveur, lancez le nouveau `Sentinelle-XDR-Setup-….exe` (ou l'`INSTALLER.cmd` du nouveau ZIP) : les fichiers sont remplacés ; les données (`C:\SentinelleDonnees`, ou le dossier que vous aviez choisi) et `config\config.php` sont conservés. Si vous aviez choisi un autre dossier pour le site, l'installation s'arrête et vous donne la commande à lancer avec le ZIP, au lieu d'installer une seconde Sentinelle à côté. Les postes de consultation n'ont rien à mettre à jour : ils ouvrent la console du serveur.
 
 ## Dépannage
 
@@ -356,7 +356,7 @@ Paramètres › **Diagnostic** vérifie automatiquement PHP, les extensions, les
 - l'assistant, piloté à l'écran : poste de consultation, serveur, avertissement quand un serveur existe déjà, désinstallation ;
 - l'installation complète d'IIS, de Visual C++ et de PHP 8.5, puis la création du mot de passe et toutes les pages en démonstration **sous PHP 8.5** ;
 - la tâche planifiée, les droits NTFS, le pare-feu, les fichiers internes invisibles, AdGuard Home ;
-- la **mise à jour d'une version 1.2.2** installée par le ZIP, à côté d'autres applications du même site IIS : données conservées, autres applications intactes ;
+- la **mise à jour d'une version 1.2.2** installée par le ZIP, données rangées dans un autre dossier, à côté d'autres applications du même site IIS : données retrouvées, autres applications intactes ;
 - un `C:\PHP` créé à la main et un site ouvert en écriture à toutes les applications : l'avertissement, les commandes de ce guide, leur retour en arrière, et le refus fait ensuite à une autre application qui tente d'écrire.
 
 Limites : ces Windows sont en **anglais**, et il n'y a pas de Windows 11 sur processeur Intel ou AMD chez GitHub. Le script ne s'appuie sur aucun texte traduit (comptes, droits et fonctionnalités sont désignés par leur identifiant), mais les réglages particuliers de votre IIS et de votre `php.ini` n'ont pas pu être reproduits.

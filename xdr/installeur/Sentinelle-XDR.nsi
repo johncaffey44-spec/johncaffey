@@ -706,7 +706,12 @@ Function PageOptions
   ${If} $OptBureau = 1
     ${NSD_Check} $hBureau
   ${EndIf}
-  ${NSD_CreateLabel} 0 110u 100% 28u "La console va dans ${SITE}, les données dans C:\SentinelleDonnees. Pour d'autres dossiers, utilisez la version ZIP et INSTALLER.cmd."
+  ${If} $DejaServeur = 1
+    StrCpy $1 "La console reste dans ${SITE}, et vos données dans leur dossier actuel."
+  ${Else}
+    StrCpy $1 "La console va dans ${SITE}, les données dans C:\SentinelleDonnees. Pour d'autres dossiers, utilisez la version ZIP et INSTALLER.cmd."
+  ${EndIf}
+  ${NSD_CreateLabel} 0 110u 100% 28u "$1"
   Pop $0
   GetDlgItem $hSuivant $HWNDPARENT 1
   SendMessage $hSuivant ${WM_SETTEXT} 0 "STR:&Analyser >"
@@ -935,6 +940,8 @@ Function InstallerServeur
     StrCpy $AdresseOuvrir "http://localhost/xdr/"
   ${EndIf}
   WriteRegStr HKLM "${CLE_PRODUIT}" "Serveur" "$Serveur"
+  ReadINIStr $1 "$PLUGINSDIR\rapport\resume.ini" "Resultat" "Donnees"
+  WriteRegStr HKLM "${CLE_PRODUIT}" "Donnees" "$1"
 
   !insertmacro SupprimerRaccourcis
   CreateDirectory "$SMPROGRAMS\${NOM}"
@@ -1000,7 +1007,11 @@ Function un.onInit
   InitPluginsDir
   ReadRegStr $Role HKLM "${CLE_PRODUIT}" "Role"
   ${If} $Role == "serveur"
-    StrCpy $TexteFin "La console, sa tâche planifiée et ses raccourcis seront retirés : le réseau ne sera plus surveillé et les horaires de coupure ne seront plus appliqués.$\r$\n$\r$\nSont conservés : vos données (C:\SentinelleDonnees), IIS, PHP, AdGuard Home et les règles du pare-feu."
+    ReadRegStr $0 HKLM "${CLE_PRODUIT}" "Donnees"
+    ${If} $0 == ""
+      StrCpy $0 "C:\SentinelleDonnees"
+    ${EndIf}
+    StrCpy $TexteFin "La console, sa tâche planifiée et ses raccourcis seront retirés : le réseau ne sera plus surveillé et les horaires de coupure ne seront plus appliqués.$\r$\n$\r$\nSont conservés : vos données ($0), IIS, PHP, AdGuard Home et les règles du pare-feu."
   ${Else}
     StrCpy $TexteFin "Le raccourci vers la console sera retiré de ce PC. Le serveur n'est pas modifié."
   ${EndIf}

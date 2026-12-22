@@ -14,10 +14,18 @@ rem ==========================================================================
 fltmc >nul 2>&1
 if not errorlevel 1 goto :admin
 if /i "%~1"=="--eleve" goto :refus
+if not "%~1"=="" goto :options
 
 echo Demande des droits administrateur...
 set "XDR_CMD=%~f0"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "try { Start-Process -FilePath $env:XDR_CMD -ArgumentList '--eleve' -Verb RunAs -ErrorAction Stop } catch { exit 1 }"
+if errorlevel 1 goto :refus
+exit /b 0
+
+:options
+rem Avec des options, le script demande lui-meme les droits administrateur et garde ces options.
+if not exist "%~dp0tools\Installer-XDR.ps1" goto :admin
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\Installer-XDR.ps1" %*
 if errorlevel 1 goto :refus
 exit /b 0
 

@@ -24,6 +24,7 @@ $cleProduit = 'HKLM:\Software\Sentinelle XDR'
 $cleDesinstallation = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SentinelleXDR'
 $appcmd = Join-Path $env:windir 'System32\inetsrv\appcmd.exe'
 $base = 'http://localhost/xdr/'
+$dossierDonnees = 'C:\SentinelleDonnees'
 New-Item -ItemType Directory -Path $Resultats -Force | Out-Null
 $Resultats = (Resolve-Path $Resultats).Path
 . (Join-Path $PSScriptRoot 'Assistant-Ecran.ps1')
@@ -119,7 +120,8 @@ function Controler-Serveur([bool]$MotDePasseACreer) {
     if ($null -eq $d) { return }
     Write-Host ('          version ' + $d.version + ', PHP ' + $d.php + ', pool ' + $d.pool + ', données ' + $d.data_dir)
     Verifier 'version installée' ($d.version -eq $version) $d.version
-    Verifier 'données hors du site, écriture possible' ($d.writable -and $d.data_dir -eq 'C:\SentinelleDonnees') $d.data_dir
+    Verifier 'données hors du site, écriture possible' ($d.writable -and $d.data_dir -eq $dossierDonnees) $d.data_dir
+    Verifier 'dossier des données connu du désinstallateur' ((Get-ItemProperty $cleProduit -ErrorAction SilentlyContinue).Donnees -eq $dossierDonnees)
     Verifier 'pool d''applications à part' ($d.pool -eq 'SentinelleXDR') $d.pool
     Verifier 'aucune extension PHP manquante' (@($d.missing).Count -eq 0) (@($d.missing) -join ',')
     $s = Donnees 'session'
@@ -131,7 +133,7 @@ function Controler-Serveur([bool]$MotDePasseACreer) {
     }
     Verifier 'page d''accueil et script servis' ((Demander $base).Texte -match 'Sentinelle' -and (Demander ($base + 'assets/app.js')).Code -eq 200)
 
-    $acl = Get-Acl 'C:\SentinelleDonnees'
+    $acl = Get-Acl -LiteralPath $dossierDonnees
     $comptes = @($acl.Access | ForEach-Object { [string]$_.IdentityReference }) | Sort-Object -Unique
     Verifier 'données réservées au pool, au système et aux administrateurs' ($acl.AreAccessRulesProtected -and $comptes.Count -eq 3 -and (@($comptes) -match 'SentinelleXDR').Count -eq 1) ($comptes -join ', ')
     $limite = (Get-Date).AddSeconds(100)
@@ -371,14 +373,17 @@ if ($historique -match '^([0-9a-f]{40})') {
     $f = $ancienne + '\xdr\app\bootstrap.php'
     [System.IO.File]::WriteAllText($f, ([System.IO.File]::ReadAllText($f) -replace "XDR_VERSION = '[0-9.]+'", "XDR_VERSION = '1.2.2'"))
 }
-Verifier 'installation de la 1.2.2' ((Lancer 'powershell.exe' ('-NoProfile -ExecutionPolicy Bypass -File "' + $ancienne + '\xdr\tools\Installer-XDR.ps1" -Oui -SansAdGuard')) -eq 0)
+$dossierDonnees = 'C:\Données d''essai\Sentinelle' # la version ZIP permet de choisir : la mise à jour doit retrouver ce dossier
+Verifier 'installation de la 1.2.2' ((Lancer 'powershell.exe' ('-NoProfile -ExecutionPolicy Bypass -File "' + $ancienne + '\xdr\tools\Installer-XDR.ps1" -Oui -SansAdGuard -DossierDonnees "' + $dossierDonnees + '"')) -eq 0)
+Set-Content 'C:\Données d''essai\temoin.txt' 'x'
 $s = Donnees 'session'
 Verifier 'la 1.2.2 est en service' ($s.version -eq '1.2.2' -and $s.needs_setup) $s.version
 $motDePasse = @{ Method = 'Post'; ContentType = 'application/json'; Body = '{"password":"essai-automatique-43"}' }
 Verifier 'mot de passe créé dans la 1.2.2' ((Demander ($base + 'api.php?action=setup') $motDePasse).Code -eq 200)
 Verifier-Depuis 'ecrire' 'C:\PHP\essai.txt' 'possible'
 Verifier-Depuis 'ecrire' 'C:\inetpub\wwwroot\xdr\essai.txt' 'possible'
-Verifier-Depuis 'lire' 'C:\SentinelleDonnees\xdr.sqlite' 'refuse'
+Verifier-Depuis 'lire' 'C:\Données d''essai\temoin.txt' 'possible' # le chemin est bien compris
+Verifier-Depuis 'lire' ($dossierDonnees + '\xdr.sqlite') 'refuse'
 [void](Natif 'icacls.exe' @('C:\inetpub\wwwroot\xdr', '/grant', 'IIS AppPool\SentinelleXDR:(OI)(CI)M')) # droits élargis à la main lors d'un dépannage
 
 Titre 'Mise à jour de cette ancienne version, à l''écran'
@@ -392,7 +397,8 @@ Verifier 'le mot de passe choisi dans la 1.2.2 est accepté' ($r.Code -eq 200) (
 Controler-Autres 'après la mise à jour'
 Verifier-Depuis 'ecrire' 'C:\inetpub\wwwroot\xdr\essai.txt' 'refuse'
 Verifier-Depuis 'modifier' 'C:\inetpub\wwwroot\xdr\api.php' 'refuse'
-Verifier-Depuis 'lire' 'C:\SentinelleDonnees\xdr.sqlite' 'refuse'
+Verifier-Depuis 'lire' ($dossierDonnees + '\xdr.sqlite') 'refuse'
+Verifier 'pas de nouvelle base dans C:\SentinelleDonnees' (-not (Test-Path 'C:\SentinelleDonnees'))
 $droits = @((Get-Acl 'C:\inetpub\wwwroot\xdr').Access | Where-Object { [string]$_.IdentityReference -match 'SentinelleXDR' } | ForEach-Object { [string]$_.FileSystemRights })
 Verifier 'Sentinelle lit ses propres fichiers sans pouvoir les modifier' (($droits -join ' ; ') -eq 'ReadAndExecute, Synchronize') ($droits -join ' ; ')
 Verifier-Depuis 'ecrire' 'C:\inetpub\wwwroot\boussole\essai.txt' 'possible' # ses propres droits n'ont pas changé
@@ -421,8 +427,26 @@ Verifier-Depuis 'ecrire' 'C:\PHP\essai.txt' 'possible'
 foreach ($c in $proteger) { Write-Host ('  cmd> ' + $c); cmd.exe /d /c $c | Out-Host }
 Controler-PhpFerme 'après les mêmes commandes dans cmd'
 
+Titre 'Sentinelle rangée dans un autre dossier : pas de seconde installation à côté'
+function Deplacer-Console([string]$De, [string]$Vers) {
+    Stop-Service WAS -Force
+    Get-Process php-cgi -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Seconds 1
+    Rename-Item ('C:\inetpub\wwwroot\' + $De) $Vers
+    [void](Natif $appcmd @('set', 'vdir', 'Default Web Site/xdr/', ('/physicalPath:C:\inetpub\wwwroot\' + $Vers)))
+    Start-Service W3SVC
+}
+Deplacer-Console 'xdr' 'console'
+Verifier 'Sentinelle répond depuis cet autre dossier' ((Donnees 'session').version -eq $version)
+Verifier 'installation refusée' ((Lancer $setup '/S /MODE=serveur') -eq 1)
+Montrer-Journal
+Verifier 'la raison et la commande à lancer sont données' ($script:Journal -match 'est déjà installée sur ce PC, dans C:\\inetpub\\wwwroot\\console ' -and $script:Journal -match 'INSTALLER\.cmd -DossierSite "C:\\inetpub\\wwwroot\\console"')
+Verifier 'rien n''a été installé à côté' (-not (Test-Path 'C:\inetpub\wwwroot\xdr') -and (Donnees 'session').version -eq $version)
+Deplacer-Console 'console' 'xdr'
+
 Titre 'Retrait de Sentinelle, à côté des autres applications'
 Retirer-EnSilence
+Verifier 'données conservées' (Test-Path -LiteralPath ($dossierDonnees + '\xdr.sqlite'))
 Controler-Autres 'après la désinstallation'
 
 Conclure

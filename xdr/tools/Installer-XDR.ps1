@@ -178,6 +178,7 @@ function Write-Rapport([string]$Dossier, [int]$Code, [string]$Erreur) {
         ('Avertissements=' + $script:Avertissements.Count),
         ('AdresseLocale=' + $script:UrlLocale),
         ('AdresseMaison=' + $script:AdresseMaison),
+        ('Donnees=' + $script:DataDir),
         ('Journal=' + $script:Journal)
     )
     [System.IO.File]::WriteAllText((Join-Path $Dossier 'resume.ini'), (($resume -join "`r`n") + "`r`n"), [System.Text.Encoding]::Unicode)
@@ -352,6 +353,25 @@ function Get-VersionXdr([string]$Dossier) {
     $trouve = Select-String -LiteralPath $fichier -Pattern "const XDR_VERSION = '([^']+)'" -List
     if ($null -ne $trouve) { return $trouve.Matches[0].Groups[1].Value }
     return ''
+}
+
+# Dossier de données choisi lors de l'installation précédente, écrit dans config\installeur.php (vide s'il n'y en a pas)
+function Get-DonneesInstallees([string]$Site) {
+    $fichier = Join-Path $Site 'config\installeur.php'
+    if (-not (Test-Path -LiteralPath $fichier)) { return '' }
+    if ([System.IO.File]::ReadAllText($fichier) -notmatch "(?m)^\s*'data_dir'\s*=>\s*'((?:[^'\\]|\\.)+)'") { return '' }
+    return (Get-CheminComplet (($Matches[1] -replace '\\(.)', '$1').Replace('/', '\')))
+}
+# Sentinelle publiée par IIS depuis un autre dossier : VDIR "Default Web Site/xdr/" (physicalPath:C:\inetpub\wwwroot\xdr)
+function Get-AutreInstallation([string]$Site) {
+    foreach ($ligne in (Invoke-Appcmd 'list vdir').Sortie) {
+        if ($ligne -notmatch '^\s*VDIR "([^"]+)" \(physicalPath:(.+)\)\s*$') { continue }
+        $id = $Matches[1].TrimEnd('/')
+        try { $chemin = Get-CheminComplet $Matches[2] } catch { continue }
+        $trouvee = Get-VersionXdr $chemin
+        if ($trouvee -ne '' -and $chemin -ine $Site) { return [pscustomobject]@{ Id = $id; Dossier = $chemin; Version = $trouvee } }
+    }
+    return $null
 }
 
 # Applications IIS, lues dans la sortie standard d'appcmd : APP "Default Web Site/xdr" (applicationPool:SentinelleXDR)
@@ -618,6 +638,7 @@ $script:Schema = 'http'
 $script:Hote = 'localhost'
 $script:Port = 80
 $script:PhpCgi = 'php-cgi.exe'
+$script:DataDir = ''
 
 try {
     Write-Ligne ''
@@ -627,6 +648,8 @@ try {
 
     $sourceDir = Get-CheminComplet (Join-Path $PSScriptRoot '..')
     $script:SiteDir = Get-CheminComplet $DossierSite
+    $donneesInstallees = Get-DonneesInstallees $script:SiteDir
+    if ($donneesInstallees -ne '' -and -not $PSBoundParameters.ContainsKey('DossierDonnees')) { $DossierDonnees = $donneesInstallees } # une mise à jour garde le dossier déjà choisi
     $script:DataDir = Get-CheminComplet $DossierDonnees
     $siteDir = $script:SiteDir
     $dataDir = $script:DataDir
@@ -747,6 +770,14 @@ try {
         if (Test-Dans $siteDir $dataDir) { Stop-Installation 'Le site web ne peut pas être dans le dossier des données.' }
         $versionSource = Get-VersionXdr $sourceDir
         $versionSite = Get-VersionXdr $siteDir
+        $autre = $null
+        if ($versionSite -eq '') { $autre = Get-AutreInstallation $siteDir }
+        if ($null -ne $autre) {
+            $options = '-DossierSite "' + $autre.Dossier + '"'
+            $autreSite = ($autre.Id -split '/')[0]
+            if ($autreSite -ine 'Default Web Site') { $options += ' -NomSite "' + $autreSite + '"' }
+            Stop-Installation ('Sentinelle ' + $autre.Version + ' est déjà installée sur ce PC, dans ' + $autre.Dossier + ' (IIS : ' + $autre.Id + '). Une seconde installation arrêterait sa surveillance, car Windows n''a qu''une tâche planifiée « ' + $nomTache + ' ». Pour mettre à jour la première, décompressez la version ZIP et lancez, dans une invite de commandes administrateur : INSTALLER.cmd ' + $options)
+        }
         if ($versionSite -eq '') { Write-Ok ('Sentinelle ' + $versionSource + ' : première installation') }
         elseif ($sourceDir -ieq $siteDir) { Write-Ok ('Sentinelle ' + $versionSite + ' : fichiers déjà en place dans le site') }
         elseif ([version]$versionSite -gt [version]$versionSource) { Write-Attention ('La version installée (' + $versionSite + ') est plus récente que celle-ci (' + $versionSource + ') : continuer la remplacerait par l''ancienne.') }
@@ -883,6 +914,9 @@ try {
             if ($estXdr) { Write-Ok ('Données existantes dans ' + $dataDir + ' (conservées)') }
         } else {
             Add-Plan ('créer ' + $dataDir + ' (données hors du site web)')
+        }
+        if ($donneesInstallees -ne '' -and $donneesInstallees -ine $dataDir -and -not (Test-Path -LiteralPath (Join-Path $dataDir 'xdr.sqlite'))) {
+            Write-Attention ('Vos données actuelles restent dans ' + $donneesInstallees + ' : Sentinelle repartira de zéro dans ' + $dataDir + ', sauf si vous y copiez d''abord le contenu de l''ancien dossier.')
         }
         if (($ancienData -ine $dataDir) -and (Test-Path -LiteralPath (Join-Path $ancienData 'xdr.sqlite'))) {
             if (Test-Path -LiteralPath (Join-Path $dataDir 'xdr.sqlite')) {

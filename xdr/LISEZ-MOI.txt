@@ -67,7 +67,8 @@ MISE À JOUR
 OPTIONS (invite de commandes administrateur, dans ce dossier)
    powershell -NoProfile -ExecutionPolicy Bypass -File tools\Installer-XDR.ps1 -Simulation
    -Simulation       analyse et affiche le plan, sans rien modifier
-   -DossierDonnees   autre dossier pour les données (ex. D:\SentinelleDonnees)
+   -DossierDonnees   autre dossier pour les données (ex. D:\SentinelleDonnees),
+                     gardé lors des mises à jour
    -SansPareFeu      ne touche ni au pare-feu ni au profil réseau
    -AdGuard          installe AdGuard Home sans poser la question
    -Desinstaller     retire l'application (les données sont conservées)
