@@ -110,7 +110,10 @@ Verifier 'adresse MAC de la box' ($macBox -eq [string]@(Get-NetNeighbor -IPAddre
 $chemin = Get-Chemin ([Uri]'https://github.com/xdr/')
 Verifier 'console sur un autre appareil : l''adresse MAC de la box sert de repère' (-not $chemin.Local -and $chemin.Reperes -contains $macBox) (($chemin.Reperes -join ' ') + ' ' + $chemin.Ip)
 Verifier 'rien ne répond à cette adresse : pas de chemin' ($null -eq (Get-Chemin ([Uri]('http://' + $ip + ':8097/xdr/'))))
-Verifier 'console sur ce PC : reconnue par toutes ses adresses' ((Get-Chemin ([Uri]$fauxServeur)).Local -and (Get-Chemin ([Uri]'http://localhost/xdr/')).Local -and (Get-Chemin ([Uri]('http://' + $env:COMPUTERNAME + '/xdr/'))).Local)
+foreach ($nom in @($ip, 'localhost', $env:COMPUTERNAME)) {
+    $chemin = Get-Chemin ([Uri]('http://' + $nom + ':8099/xdr/'))
+    Verifier ('console sur ce PC, appelée ' + $nom + ' : reconnue') ($null -ne $chemin -and $chemin.Local) $chemin.Ip
+}
 $fichierReglages = Join-Path $dossierAgent 'agent.json'
 $bons = [System.IO.File]::ReadAllText($fichierReglages)
 Remove-Item (Join-Path $script:DossierFaux 'message.json')
