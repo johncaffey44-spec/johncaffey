@@ -71,7 +71,7 @@ jobs:
                   $c.Response.OutputStream.Write($o, 0, $o.Length); $c.Response.Close()
               }
           }
-          Start-Sleep -Seconds 5
+          foreach ($n in 1..60) { try { [void](Invoke-WebRequest ('http://' + $ip + ':8099/xdr/') -UseBasicParsing -TimeoutSec 5); break } catch { Start-Sleep -Seconds 1 } }
           $chrono = [System.Diagnostics.Stopwatch]::StartNew()
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File xdr\tools\Agent-Sentinelle.ps1 -Installer -Serveur ('http://' + $ip + ':8099/xdr/')
           Write-Host ('installation : code ' + $LASTEXITCODE + ', ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s')
