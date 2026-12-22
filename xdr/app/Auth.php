@@ -21,7 +21,8 @@ final class Auth
         ini_set('session.gc_probability', '1');
         ini_set('session.gc_divisor', '100');
         $path = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/'))), '/') . '/';
-        session_name('SENTINELLE');
+        // « __Secure- » : le navigateur n'accepte et ne renvoie ce cookie que sur une connexion chiffrée
+        session_name(is_https() ? '__Secure-SENTINELLE' : 'SENTINELLE');
         session_set_cookie_params(['lifetime' => 0, 'path' => $path, 'secure' => is_https(), 'httponly' => true, 'samesite' => 'Strict']);
         if (!@session_start()) throw new RuntimeException('Sessions PHP indisponibles : le dossier data/sessions doit être accessible en écriture.');
     }
@@ -55,11 +56,12 @@ final class Auth
     {
         if (!self::needsSetup()) throw new RuntimeException('Sentinelle est déjà configurée.', 409);
         self::checkPolicy($pw);
+        Https::since(); // à dater avant le mot de passe
         write_json(data_path('admin.json'), ['hash' => password_hash($pw, PASSWORD_DEFAULT), 'created' => time(), 'pw_changed' => time(), 'totp' => null]);
         Db::audit('setup', '', true, 'Mot de passe administrateur créé');
     }
 
-    /** Session valide ? (inactivité, durée maximale, mot de passe changé depuis) */
+    /** Session valide ? (inactivité, durée maximale, mot de passe changé depuis, ouverte en clair avant la mise en place de HTTPS) */
     public static function user(): ?array
     {
         $s = $_SESSION['auth'] ?? null;
@@ -69,7 +71,8 @@ final class Auth
         if ($a === null
             || $now - (int)($s['last'] ?? 0) > (int)Cfg::get('session_idle_minutes') * 60
             || $now - (int)($s['since'] ?? 0) > (int)Cfg::get('session_max_hours') * 3600
-            || (int)($a['pw_changed'] ?? 0) > (int)($s['since'] ?? 0)) {
+            || (int)($a['pw_changed'] ?? 0) > (int)($s['since'] ?? 0)
+            || (Https::required() && empty($s['sure']))) {
             self::logout();
             return null;
         }
@@ -108,7 +111,7 @@ final class Auth
             write_json(data_path('admin.json'), $a);
         }
         session_regenerate_id(true);
-        $_SESSION = ['auth' => ['since' => $now, 'last' => $now], 'csrf' => bin2hex(random_bytes(32))];
+        $_SESSION = ['auth' => ['since' => $now, 'last' => $now, 'sure' => !Https::plain()], 'csrf' => bin2hex(random_bytes(32))];
         Db::q('DELETE FROM login_fail WHERE ip = ?', [$ip]);
         Db::audit('login', '', true);
         return ['ok' => true];
@@ -157,6 +160,7 @@ final class Auth
     {
         self::confirm($current);
         self::checkPolicy($next);
+        Https::since();
         $a = self::admin();
         $a['hash'] = password_hash($next, PASSWORD_DEFAULT);
         $a['pw_changed'] = time();

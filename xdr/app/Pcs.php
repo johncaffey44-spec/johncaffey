@@ -120,7 +120,7 @@ final class Pcs
         $ts = is_int($d['ts'] ?? null) ? $d['ts'] : 0;
         $bye = ($d['type'] ?? '') === 'bye';
         if ($seq <= 0 || $ts <= 0 || (!$bye && ($d['type'] ?? '') !== 'report')) throw new InvalidArgumentException('Rapport incomplet.');
-        $r = $bye ? [] : self::normalize($d, $now);
+        $r = $bye ? [] : self::normalize($d, $now) + ['plain' => Https::plain()];
         $clock = max(-2_000_000_000, min(2_000_000_000, $ts - $now));
 
         return Db::tx(static function () use ($id, $r, $now, $ip, $seq, $clock, $bye): array {
@@ -480,6 +480,9 @@ final class Pcs
         }
         if ($s['secureboot'] === false && $r['os']['build'] >= 22000 && !$r['os']['server']) {
             $advice[] = 'Le démarrage sécurisé (Secure Boot) est désactivé dans les réglages de la carte mère (UEFI).';
+        }
+        if (!empty($r['plain']) && Https::required()) {
+            $advice[] = 'L\'agent envoie encore l\'état de ce PC sans chiffrement : relancez l\'installateur de Sentinelle sur ce PC et saisissez le code du certificat (Paramètres › Connexion chiffrée).';
         }
         if ($r['agent'] !== '' && version_compare($r['agent'], self::AGENT_VERSION, '<')) {
             $advice[] = "Agent à mettre à jour ({$r['agent']}, version actuelle : " . self::AGENT_VERSION . ') : relancez l\'installateur de Sentinelle sur ce PC.';

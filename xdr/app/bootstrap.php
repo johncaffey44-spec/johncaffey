@@ -16,7 +16,7 @@ if (PHP_VERSION_ID < 80100) {
 ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 
-const XDR_VERSION = '1.4.0';
+const XDR_VERSION = '1.5.0';
 define('XDR_ROOT', str_replace('\\', '/', dirname(__DIR__)));
 
 /* ---------------------------------------------------------------------------------------
@@ -37,6 +37,10 @@ final class Cfg
             // IPv6 : la Freebox donne une adresse publique à chaque appareil. On accepte en plus
             // les clients du même préfixe /64 que ce serveur (donc du même réseau local).
             'allow_same_ipv6_prefix' => true,
+            // Écrit par l'installateur quand il met HTTPS en place : ['port' => 443, 'noms' => […], 'ips' => […]].
+            'https'                  => null,
+            // true : accepter encore les connexions en clair (http://) des autres appareils alors que HTTPS est en place.
+            'autoriser_http'         => false,
             'timezone'               => 'Europe/Paris',
             'session_idle_minutes'   => 30,
             'session_max_hours'      => 12,
@@ -309,8 +313,9 @@ function ip_allowed(string $ip): bool
 
 function is_https(): bool
 {
-    return (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
-        || (string)($_SERVER['SERVER_PORT'] ?? '') === '443';
+    // IIS le dit toujours (« on » ou « off ») ; à défaut, on se fie au port
+    if (isset($_SERVER['HTTPS'])) return !in_array(strtolower((string)$_SERVER['HTTPS']), ['', '0', 'off'], true);
+    return (string)($_SERVER['SERVER_PORT'] ?? '') === '443';
 }
 
 /* ------------------------------------------------------------------ adresses MAC & divers */
@@ -350,7 +355,7 @@ function json_out(int $code, array $body): never
 
 /* ------------------------------------------------------------------ chargement */
 
-foreach (['Db', 'Http', 'Freebox', 'DemoBox', 'Dns', 'Kids', 'Network', 'Detect', 'Pcs', 'Schedules', 'Collector', 'News', 'Notify', 'Auth', 'Perf', 'Tv'] as $part) {
+foreach (['Db', 'Http', 'Freebox', 'DemoBox', 'Dns', 'Kids', 'Network', 'Detect', 'Pcs', 'Schedules', 'Collector', 'News', 'Notify', 'Https', 'Auth', 'Perf', 'Tv'] as $part) {
     require_once __DIR__ . '/' . $part . '.php';
 }
 

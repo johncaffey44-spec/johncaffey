@@ -220,7 +220,7 @@
       try { j = await res.json(); } catch { /* réponse non JSON */ }
       if (!j) throw new ApiError(`Réponse illisible du serveur (HTTP ${res.status}). PHP est-il bien activé dans IIS ?`, res.status);
       if (!j.ok) {
-        if (res.status === 401 && j.code === 'auth' && action !== 'login') setTimeout(() => location.reload(), 1200);
+        if ((res.status === 401 && j.code === 'auth' && action !== 'login') || j.code === 'https') setTimeout(() => location.reload(), 1200);
         throw new ApiError(j.error || 'Erreur inconnue', res.status, j.hint, j.code);
       }
       return j.data;
@@ -459,6 +459,7 @@
       return;
     }
     state.csrf = state.session.csrf;
+    if (state.session.plain) return renderPlain(root);
     if (!state.session.authenticated) return renderAuth(root);
     renderShell(root);
     window.addEventListener('hashchange', route);
@@ -498,6 +499,79 @@
       blocked ? errorBox({ message: 'Mise en service à faire depuis le serveur lui-même.', hint: 'Ouvrez http://localhost/xdr/ directement sur le PC serveur : personne d\'autre sur le réseau ne peut ainsi choisir le mot de passe à votre place.' }) : form,
       h('div', { class: 'foot' }, ss.mode === 'demo' ? 'Mode démonstration : données simulées jusqu\'à l\'association de votre Freebox.' : 'Freebox associée', ' · v', ss.version))));
     setTimeout(() => pw.input.focus(), 50);
+  }
+
+  /* Console ouverte en clair (http://) alors que HTTPS est en place : on passe à l'adresse chiffrée si cet appareil l'accepte,
+     sinon on explique comment lui faire reconnaître le certificat. Le code à comparer n'est jamais écrit ici : cette page n'est
+     pas chiffrée, un intrus du réseau pourrait la modifier. */
+  function certSteps(kind) {
+    const code = 'le code que montre le serveur';
+    const download = h('div', { class: 'btns', style: { marginTop: '10px' } }, h('a', { class: 'btn', href: 'api.php?action=certificat' }, icon('down'), 'Télécharger le certificat'));
+    const back = ['Revenez ici', 'Touchez « J\'ai terminé ». La console s\'ouvre alors en https : ajoutez-la à l\'écran d\'accueil.'];
+    const list = {
+      windows: [
+        ['Lancez l\'installateur de Sentinelle sur ce PC', 'Sentinelle-XDR-Setup.exe, le même fichier que pour le serveur. Choisissez « Poste de consultation ».'],
+        ['Saisissez le code du certificat', 'C\'est celui que montre le serveur. L\'installateur s\'en sert pour vérifier le certificat, et ne l\'accepte que s\'il correspond.'],
+        ['Ouvrez la console par son raccourci', '« Sentinelle XDR », dans le menu Démarrer ou sur le Bureau.'],
+      ],
+      ios: [
+        ['Téléchargez le certificat', 'Dans Safari : touchez ce bouton, puis « Autoriser ».', download],
+        ['Vérifiez-le, puis installez-le', `Réglages › « Profil téléchargé » › « Plus de détails » › touchez le certificat. Son empreinte SHA-256, tout en bas, doit commencer par ${code}. Sinon, ne l'installez pas.`],
+        ['Activez la confiance', 'Réglages › Général › Informations › Réglages des certificats › activez « Sentinelle XDR ».'],
+        back,
+      ],
+      android: [
+        ['Téléchargez le certificat', 'Si le navigateur hésite, choisissez « Conserver » : la vérification se fait à l\'étape 3.', download],
+        ['Installez-le', 'Paramètres › Sécurité et confidentialité › Autres paramètres de sécurité › Chiffrement et identifiants › Installer un certificat › Certificat CA. Les noms changent selon la marque : cherchez « certificat » dans les Paramètres.'],
+        ['Vérifiez-le', `Au même endroit : Certificats de confiance › Utilisateur › « Sentinelle XDR ». Son empreinte SHA-256 doit commencer par ${code}. Sinon, supprimez-le aussitôt.`],
+        back,
+      ],
+      autre: [
+        ['Téléchargez le certificat', 'C\'est un fichier public : il ne contient aucun secret.', download],
+        ['Vérifiez-le', `Ouvrez-le : son empreinte SHA-256 doit commencer par ${code}. Sinon, supprimez-le.`],
+        ['Acceptez-le', 'Mac : Trousseaux d\'accès › Système › double-clic sur « Sentinelle XDR » › Se fier › Toujours approuver. Linux : dans les réglages du navigateur, importez-le comme autorité de certification pour les sites web.'],
+        ['Revenez ici', 'Cliquez sur « J\'ai terminé ».'],
+      ],
+    };
+    return h('div', { class: 'steps' }, list[kind].map(([title, text, extra]) => h('div', { class: 'step' }, h('div', null, h('b', null, title), h('p', null, text), extra || null))));
+  }
+  function renderPlain(root) {
+    const { secure, version } = state.session;
+    const page = (...kids) => put(root, h('div', { class: 'auth' }, h('div', { class: 'card glow wide' }, h('div', { class: 'brand' }, logo()),
+      h('h1', null, h('span', { class: 'grad-text' }, 'Sentinelle'), ' XDR'), kids, h('div', { class: 'foot' }, 'v', version))));
+    page(h('p', { class: 'lead' }, 'Passage en connexion chiffrée…'), h('div', { class: 'spinner' }));
+    const ua = navigator.userAgent;
+    let kind = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'ios' : /Android/.test(ua) ? 'android' : /Windows/.test(ua) ? 'windows' : 'autre';
+    const help = () => {
+      const steps = h('div');
+      const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Type d\'appareil' });
+      const draw = () => {
+        put(seg, [['windows', 'PC Windows'], ['ios', 'iPhone, iPad'], ['android', 'Android'], ['autre', 'Mac, Linux']].map(([k, label]) =>
+          h('button', { type: 'button', 'aria-pressed': String(k === kind), onclick: () => { kind = k; draw(); } }, label)));
+        put(steps, certSteps(kind));
+      };
+      draw();
+      page(h('p', { class: 'lead' }, 'La console n\'accepte plus le mot de passe en clair : un autre appareil du réseau pourrait le lire. Il reste à lui faire confiance sur cet appareil, une seule fois.'),
+        secure.ok ? null : errorBox({ message: 'L\'adresse chiffrée ne répond pas en ce moment.', hint: 'Sur le serveur, relancez l\'installateur de Sentinelle : il remet le certificat et le port en place.' }),
+        seg, steps,
+        noteBox(h('b', null, 'Où est le code ? '), 'Sur le serveur : ouvrez Sentinelle, puis Paramètres › Connexion chiffrée. Ne vous fiez pas à un code lu sur cette page-ci : elle n\'est pas chiffrée, un intrus pourrait la modifier.'),
+        h('div', { class: 'btns' }, h('button', { class: 'btn primary', type: 'button', onclick: () => location.reload() }, icon('check'), 'J\'ai terminé'),
+          h('a', { class: 'btn ghost', href: secure.url }, 'Continuer sans installer')),
+        h('p', { class: 'faint' }, 'Sans le certificat, le navigateur affiche un avertissement : la connexion est chiffrée, mais cet appareil ne peut pas vérifier qu\'il parle bien à votre serveur.'));
+    };
+    // une image de l'adresse chiffrée ne s'affiche que si le navigateur accepte le certificat
+    const probe = new Image();
+    let over = false;
+    const end = trusted => {
+      if (over) return;
+      over = true;
+      clearTimeout(limit);
+      if (trusted) location.replace(secure.url + location.hash); else help();
+    };
+    const limit = setTimeout(() => end(false), 6000);
+    probe.onload = () => end(true);
+    probe.onerror = () => end(false);
+    probe.src = secure.url + 'assets/favicon.svg?' + Date.now();
   }
 
   function renderShell(root) {
@@ -981,11 +1055,15 @@
       h('div', { class: 'val' }, r.total ? String(r.ok) : r.pending ? '0' : 'À ajouter', r.total ? h('small', null, `/ ${r.total} en ordre`) : null),
       h('div', { class: 'note' }, text), icon('chevron', 'go'));
   }
-  const pcSteps = () => h('div', { class: 'steps' }, [
-    ['Lancez l\'installateur sur ce PC', 'C\'est le même fichier que pour le serveur : Sentinelle-XDR-Setup.exe. Laissez cochée la case « Envoyer l\'état de ce PC à la console ».'],
-    ['Comparez le code', 'Le PC apparaît ici avec un code de huit caractères : ce doit être celui affiché à la fin de l\'installation.'],
-    ['Acceptez', 'Son état arrive ensuite tous les quarts d\'heure, et sans attendre si l\'antivirus ou le pare-feu est coupé.'],
-  ].map(([t, p]) => h('div', { class: 'step' }, h('div', null, h('b', null, t), h('p', null, p)))));
+  const pcSteps = () => {
+    const cert = (state.session.secure || {}).code;
+    return h('div', { class: 'steps' }, [
+      ['Lancez l\'installateur sur ce PC', 'C\'est le même fichier que pour le serveur : Sentinelle-XDR-Setup.exe. Laissez cochée la case « Envoyer l\'état de ce PC à la console ».'],
+      cert ? ['Saisissez-y le code du certificat', 'Il prouve à ce PC qu\'il parle bien à votre serveur.', h('div', { class: 'pc-code' }, h('span', null, 'Code du certificat'), h('b', null, cert))] : null,
+      ['Comparez le code du PC', 'Le PC apparaît ici avec un code de huit caractères : ce doit être celui affiché à la fin de l\'installation.'],
+      ['Acceptez', 'Son état arrive ensuite tous les quarts d\'heure, et sans attendre si l\'antivirus ou le pare-feu est coupé.'],
+    ].filter(Boolean).map(([t, p, extra]) => h('div', { class: 'step' }, h('div', null, h('b', null, t), h('p', null, p), extra || null))));
+  };
   const pcPrivacy = () => noteBox(h('b', null, 'Ce que l\'agent envoie : '), 'le nom et les cartes réseau du PC, sa version de Windows, ses correctifs, l\'état de l\'antivirus et du pare-feu, quelques réglages de sécurité, l\'espace libre, et le nom des menaces trouvées par Microsoft Defender. ',
     h('b', null, 'Ce qu\'il ne fait pas : '), 'il ne lit ni les fichiers, ni les messages, ni la navigation, et n\'obéit à aucun ordre venu de cette console.');
   async function pcAccept(p, after) {
@@ -2015,6 +2093,29 @@
       h('div', { class: 'section-title' }, 'Double authentification'), totpBox,
       h('div', { style: { marginTop: '16px' } }, noteBox('Sentinelle n\'accepte que les connexions du réseau local. N\'ouvrez jamais de redirection de port vers elle : depuis l\'extérieur, utilisez le VPN WireGuard de la Freebox.')));
 
+    /* Connexion chiffrée */
+    const sec = r.https;
+    const again = 'Sur le serveur, relancez l\'installateur (Sentinelle-XDR-Setup.exe)';
+    const day = ts => new Date(ts * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+    const secChip = !sec.on ? (sec.https ? ['ok', 'check', 'Chiffrée'] : ['warn', 'unlock', 'Absente']) : !sec.ok ? ['crit', 'alert', 'En panne'] : sec.required ? ['ok', 'lock', 'Active'] : ['warn', 'unlock', 'Facultative'];
+    const httpsCard = h('div', { class: 'card', id: 'https' },
+      h('div', { class: 'card-head' }, h('h2', null, icon('lock'), 'Connexion chiffrée (HTTPS)'), h('div', { class: 'grow' }), h('span', { class: 'chip ' + secChip[0] }, icon(secChip[1]), secChip[2])),
+      !sec.on ? noteBox(sec.https ? 'Vous utilisez un certificat installé à la main : Sentinelle n\'y touche pas.'
+        : `Depuis les autres appareils, votre mot de passe circule en clair sur le réseau de la maison. ${again} : il fabrique le certificat, ouvre le port et le renouvelle tout seul.`)
+        : h('div', { class: 'stack' },
+          sec.ok ? null : errorBox({ message: `Les autres appareils ne peuvent plus ouvrir la console : ${sec.error}.`, hint: again + ' : il remet le certificat et le port en place.' }),
+          sec.required ? null : errorBox({ message: 'Les connexions en clair sont encore acceptées.', hint: 'Retirez « autoriser_http » de config/config.php dès que possible.' }),
+          sec.code ? h('div', { class: 'pc-code' }, h('span', null, 'Code du certificat'), h('b', null, sec.code)) : null,
+          h('ul', { class: 'good-list' }, [
+            ['laptop', 'PC Windows : lancez-y Sentinelle-XDR-Setup.exe et saisissez ce code. L\'installateur vérifie le certificat et règle tout.'],
+            ['phone', `Téléphone, tablette ou Mac : ouvrez-y ${sec.http} et suivez la page. L'empreinte SHA-256 du certificat doit commencer par ce code.`],
+          ].map(([ic, text]) => h('li', null, icon(ic), h('span', null, text)))),
+          h('dl', { class: 'kv' },
+            h('dt', null, 'Adresse chiffrée'), h('dd', { class: 'mono' }, sec.url),
+            h('dt', null, 'Valable aussi pour'), h('dd', { class: 'mono' }, sec.names.join(', ')),
+            sec.until ? [h('dt', null, 'Certificat'), h('dd', null, `Jusqu'au ${day(sec.until)}, puis renouvelé tout seul jusqu'au ${day(sec.root_until)}`)] : null,
+            sec.sha256 ? [h('dt', null, 'Empreinte SHA-256'), h('dd', { class: 'mono', style: { fontSize: '12px' } }, sec.sha256)] : null)));
+
     /* Détection */
     const spike = h('input', { class: 'input', type: 'number', min: 1, max: 1000, step: 1, value: st.upload_spike_mbps });
     const factor = h('input', { class: 'input', type: 'number', min: 2, max: 50, step: 1, value: st.upload_spike_factor });
@@ -2105,7 +2206,7 @@
         try { await api.post('demo_reset'); state.live = []; toast('Démonstration réinitialisée'); location.hash = '#/dashboard'; } catch (e) { fail(e); }
       } }, icon('refresh'), 'Réinitialiser la démonstration')) : null);
 
-    put(root, h('div', { class: 'grid g-2' }, h('div', { class: 'stack' }, freeboxCard, securityCard, cronCard), h('div', { class: 'stack' }, kidsCard, dnsCard, notifyCard, detectCard, newsCard, diagCard)));
+    put(root, h('div', { class: 'grid g-2' }, h('div', { class: 'stack' }, freeboxCard, securityCard, httpsCard, cronCard), h('div', { class: 'stack' }, kidsCard, dnsCard, notifyCard, detectCard, newsCard, diagCard)));
   };
 
   boot();

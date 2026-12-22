@@ -22,5 +22,9 @@ return [
     // 'session_idle_minutes' => 30,
     // 'session_max_hours' => 12,
 
+    // Une fois HTTPS mis en place par l'installateur, la console refuse les connexions en clair (http://) des autres appareils.
+    // true : les accepter de nouveau, le temps de régler un problème de certificat. Votre mot de passe circule alors en clair.
+    // 'autoriser_http' => true,
+
     // 'timezone' => 'Europe/Paris',
 ];

@@ -46,6 +46,10 @@
 .PARAMETER SansPareFeu
     Ne touche ni au pare-feu Windows ni au profil réseau.
 
+.PARAMETER SansHttps
+    Laisse la console en HTTP, et retire le HTTPS s'il avait été mis en place par ce script (voir Installer-Https.ps1).
+    Le mot de passe circule alors en clair sur le réseau de la maison.
+
 .PARAMETER AdGuard
     Installe AdGuard Home (onglet Enfants) sans poser la question.
 
@@ -91,6 +95,7 @@ param(
     [string]$NomPool = 'SentinelleXDR',
     [Alias('SkipFirewall')]
     [switch]$SansPareFeu,
+    [switch]$SansHttps,
     [switch]$AdGuard,
     [switch]$SansAdGuard,
     [switch]$SansExtensions,
@@ -115,6 +120,8 @@ $script:Plan = New-Object 'System.Collections.Generic.List[string]'
 $script:ArretVolontaire = $false
 $script:FinNormale = $false
 $script:AdresseMaison = ''
+$script:AdresseHttps = ''
+$script:CodeHttps = ''
 $script:Progression = $null
 
 # Toutes les lignes passent par ici : à l'écran et, avec -Rapport, dans progression.txt que l'assistant .exe lit au fur et à mesure.
@@ -178,6 +185,8 @@ function Write-Rapport([string]$Dossier, [int]$Code, [string]$Erreur) {
         ('Avertissements=' + $script:Avertissements.Count),
         ('AdresseLocale=' + $script:UrlLocale),
         ('AdresseMaison=' + $script:AdresseMaison),
+        ('AdresseHttps=' + $script:AdresseHttps),
+        ('CodeHttps=' + $script:CodeHttps),
         ('Donnees=' + $script:DataDir),
         ('Journal=' + $script:Journal)
     )
@@ -362,6 +371,20 @@ function Get-DonneesInstallees([string]$Site) {
     if ([System.IO.File]::ReadAllText($fichier) -notmatch "(?m)^\s*'data_dir'\s*=>\s*'((?:[^'\\]|\\.)+)'") { return '' }
     return (Get-CheminComplet (($Matches[1] -replace '\\(.)', '$1').Replace('/', '\')))
 }
+# config\installeur.php : ce que l'installeur apprend à l'application (config.php, s'il existe, reste prioritaire)
+function Write-ConfigInstallee([string]$Php, [string]$LigneHttps) {
+    $fichier = Join-Path $script:SiteDir 'config\installeur.php'
+    $lignes = @('<?php',
+        '// Écrit par l''installeur de Sentinelle XDR à chaque installation : ne pas modifier.',
+        '// Vos propres réglages vont dans config.php (prioritaire) : voir config.sample.php.',
+        'return [',
+        ('    ''data_dir'' => ' + (ConvertTo-ChainePhp (ConvertTo-CheminPhp $script:DonneesDemandees)) + ','))
+    if ($LigneHttps -ne '') { $lignes += '    ' + $LigneHttps + ',' }
+    $lignes += '];'
+    [System.IO.File]::WriteAllText($fichier, (($lignes -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+    $verif = Invoke-Natif $Php @('-l', $fichier)
+    if ($verif.Code -ne 0) { Stop-Installation ('config\installeur.php contient une erreur : ' + $verif.Texte) }
+}
 # Sentinelle publiée par IIS depuis un autre dossier : VDIR "Default Web Site/xdr/" (physicalPath:C:\inetpub\wwwroot\xdr)
 function Get-AutreInstallation([string]$Site) {
     foreach ($ligne in (Invoke-Appcmd 'list vdir').Sortie) {
@@ -539,6 +562,10 @@ function Remove-Sentinelle([string]$IdApp, $Application, $Pool) {
         $tache = $null
         try { $tache = Get-ScheduledTask -TaskName $nomTache -ErrorAction Stop } catch { $tache = $null }
         if ($null -ne $tache) { Unregister-ScheduledTask -TaskName $nomTache -Confirm:$false; Write-Ok 'Tâche planifiée supprimée' }
+        if (Test-TraceHttps) {
+            try { Remove-Https $NomSite; Write-Ok 'HTTPS de la console retiré : port, certificats, clé, tâche de renouvellement et règle de pare-feu' }
+            catch { Write-Attention ('HTTPS de la console retiré en partie : ' + $_.Exception.Message) }
+        }
         if ($null -ne $Application) {
             $r = Invoke-Appcmd ('delete app ' + (Q $IdApp))
             if ($r.Code -eq 0) { Write-Ok ('Application ' + $IdApp + ' retirée d''IIS') } else { Write-Attention ('Application non retirée : ' + $r.Texte) }
@@ -658,9 +685,11 @@ try {
     $siteDir = $script:SiteDir
     $dataDir = $script:DataDir
 
-    $fichierPrerequis = Join-Path $PSScriptRoot 'Installer-Prerequis.ps1'
-    if (-not (Test-Path -LiteralPath $fichierPrerequis)) { Stop-Installation ('Fichier manquant : ' + $fichierPrerequis + '. Décompressez TOUT le fichier ZIP (clic droit > Extraire tout), puis relancez INSTALLER.cmd.') }
-    . $fichierPrerequis
+    foreach ($nomFichier in @('Installer-Prerequis.ps1', 'Installer-Https.ps1')) {
+        $fichierOutil = Join-Path $PSScriptRoot $nomFichier
+        if (-not (Test-Path -LiteralPath $fichierOutil)) { Stop-Installation ('Fichier manquant : ' + $fichierOutil + '. Décompressez TOUT le fichier ZIP (clic droit > Extraire tout), puis relancez INSTALLER.cmd.') }
+        . $fichierOutil
+    }
     if (-not $Desinstaller) {
         Write-Etape 'Prérequis : IIS, Visual C++ et PHP'
         $prerequis = Get-Prerequis
@@ -672,6 +701,7 @@ try {
                 foreach ($ligne in $prerequis.Plan) { Add-Plan $ligne }
                 Add-Plan ('copier Sentinelle ' + (Get-VersionXdr $sourceDir) + ' dans ' + $siteDir + ' et en faire une application IIS à part, avec son propre compte Windows (pool « ' + $NomPool + ' »)')
                 Add-Plan ('créer ' + $dataDir + ' (données hors du site web, réservées à Sentinelle)')
+                if (-not $SansHttps) { Add-Plan 'chiffrer l''accès à la console (HTTPS) avec un certificat fabriqué par ce PC et valable pour lui seul : chaque appareil devra l''accepter une fois' }
                 Add-Plan ('programmer l''analyse du réseau chaque minute (tâche planifiée « ' + $nomTache + ' »)')
                 if (-not $SansPareFeu) { Add-Plan 'limiter l''accès au réseau de la maison (pare-feu Windows)' }
                 Add-PlanAdGuard
@@ -937,16 +967,41 @@ try {
         else { Add-Plan ('réserver ' + $dataDir + ' au seul pool « ' + $NomPool + ' », au système et aux administrateurs (droits NTFS)') }
         Add-Plan ('(re)programmer l''analyse chaque minute (tâche planifiée « ' + $nomTache + ' »)')
 
+        Write-Etape 'Connexion chiffrée (HTTPS)'
+        $adressesPc = @(Get-AdressesMaison)
+        $etatHttps = Get-EtatHttps $adressesPc (-not $SansHttps)
+        if ($script:Schema -eq 'https' -and @('creer', 'impossible') -contains $etatHttps.Action) {
+            $etatHttps.Action = 'laisser'
+            Write-Ok 'Ce site est déjà en HTTPS, avec son propre certificat : rien à changer'
+        } else {
+            switch ($etatHttps.Action) {
+                'creer' {
+                    $texte = 'chiffrer l''accès à la console (HTTPS, port ' + $etatHttps.Port + ') avec un certificat fabriqué par ce PC et valable pour lui seul : chaque appareil devra l''accepter une fois'
+                    if ($etatHttps.Ancien) { $texte += ', y compris ceux qui avaient accepté le certificat fait à la main' }
+                    Add-Plan $texte
+                }
+                'refaire' { Add-Plan ('refaire le certificat HTTPS de la console, car ' + $etatHttps.Raison + ' : chaque appareil devra accepter le nouveau') }
+                'retirer' { Add-Plan 'retirer le HTTPS de la console (-SansHttps) : le mot de passe circulera en clair sur le réseau de la maison' }
+                'garder' { Write-Ok ('HTTPS en place sur le port ' + $etatHttps.Port + ', certificats prêts jusqu''en ' + $etatHttps.Feuilles[-1].NotAfter.Year) }
+                'impossible' { Write-Attention ('Console laissée en HTTP, sans chiffrement : ' + $etatHttps.Raison + '.') }
+                default { Write-Info 'HTTPS refusé (-SansHttps) : le mot de passe circule en clair sur le réseau de la maison' }
+            }
+        }
+
         $profilsPublics = @()
         $reglesLarges = @()
         $regles80 = @()
+        $reglesHttps = @()
+        $portHttps = '' # port à ouvrir pour la console en HTTPS
+        if (@('creer', 'refaire', 'garder') -contains $etatHttps.Action) { $portHttps = [string]$etatHttps.Port }
         if (-not $SansPareFeu) {
             Write-Etape 'Réseau et pare-feu'
             try { $profilsPublics = @(Get-NetConnectionProfile -ErrorAction Stop | Where-Object { [string]$_.NetworkCategory -eq 'Public' }) } catch { $profilsPublics = @() }
             foreach ($profil in $profilsPublics) { Add-Plan ('passer le réseau « ' + $profil.Name + ' » en profil Privé (en Public, les autres appareils ne voient pas le serveur)') }
             if ($profilsPublics.Count -eq 0) { Write-Ok 'Réseau en profil Privé' }
             try {
-                $filtres = @(Get-NetFirewallPortFilter -ErrorAction Stop | Where-Object { [string]$_.Protocol -eq 'TCP' -and ((@($_.LocalPort) -contains '80') -or (@($_.LocalPort) -contains '443')) })
+                $portsWeb = @('80', '443', $portHttps) | Where-Object { $_ -ne '' }
+                $filtres = @(Get-NetFirewallPortFilter -ErrorAction Stop | Where-Object { [string]$_.Protocol -eq 'TCP' -and @(@($_.LocalPort) | Where-Object { $portsWeb -contains [string]$_ }).Count -gt 0 })
                 $regles = @()
                 if ($filtres.Count -gt 0) {
                     $regles = @($filtres | Get-NetFirewallRule -ErrorAction Stop | Where-Object { [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Allow' -and [string]$_.Enabled -eq 'True' })
@@ -954,6 +1009,7 @@ try {
                 foreach ($regle in $regles) {
                     $portsRegle = @(($regle | Get-NetFirewallPortFilter).LocalPort)
                     if ($portsRegle -contains '80') { $regles80 += $regle }
+                    if ($portHttps -ne '' -and $portsRegle -contains $portHttps) { $reglesHttps += $regle }
                     $adresses = @()
                     try { $adresses = @(($regle | Get-NetFirewallAddressFilter -ErrorAction Stop).RemoteAddress) } catch { $adresses = @('Any') }
                     if ($adresses -contains 'Any') {
@@ -964,6 +1020,7 @@ try {
                     }
                 }
                 if ($regles80.Count -eq 0) { Add-Plan ('ouvrir le port 80 au seul réseau de la maison (règle « ' + $nomRegleHttp + ' »)') }
+                if ($portHttps -ne '' -and $reglesHttps.Count -eq 0) { Add-Plan ('ouvrir le port ' + $portHttps + ' au seul réseau de la maison (règle « ' + $script:HttpsRegle + ' »)') }
             } catch {
                 Write-Attention ('Lecture du pare-feu impossible : ' + $_.Exception.Message)
             }
@@ -1046,7 +1103,7 @@ try {
             if ($sourceDir -ine $siteDir) {
                 $copie = Invoke-Natif $robocopy @($sourceDir, $siteDir, '/E', '/R:2', '/W:2', '/NP', '/NFL', '/NDL', '/NJH', '/NJS',
                     '/XD', 'data', 'docs', 'installeur', '.git', '.github',
-                    '/XF', 'config.php', 'installeur.php', '*.md', 'LISEZ-MOI.txt', 'INSTALLER.cmd', 'Installer-XDR.ps1', 'Installer-Prerequis.ps1', 'journal-installation-*.txt', '*.avant-sentinelle-*', '.gitattributes', '.gitignore', 'Thumbs.db', 'desktop.ini')
+                    '/XF', 'config.php', 'installeur.php', '*.md', 'LISEZ-MOI.txt', 'INSTALLER.cmd', 'Installer-XDR.ps1', 'Installer-Prerequis.ps1', 'Installer-Https.ps1', 'journal-installation-*.txt', '*.avant-sentinelle-*', '.gitattributes', '.gitignore', 'Thumbs.db', 'desktop.ini')
                 if ($copie.Code -ge 8) { Stop-Installation ('La copie a échoué (robocopy, code ' + $copie.Code + ') : ' + $copie.Texte) }
                 if (-not (Test-Path -LiteralPath (Join-Path $siteDir 'api.php'))) { Stop-Installation ('Copie incomplète : api.php absent de ' + $siteDir) }
                 foreach ($vieux in @('tools\Installer-XDR.cmd', 'tools\Installer-XDR.ps1', 'INSTALLER.cmd', 'README.md', 'LISEZ-MOI.txt')) {
@@ -1081,17 +1138,10 @@ try {
             }
 
             # emplacement des données pour l'application (config.php, s'il existe, reste prioritaire)
-            $fichierInstalleur = Join-Path $siteDir 'config\installeur.php'
-            $fin = "`r`n"
-            $contenuInstalleur = '<?php' + $fin +
-                '// Écrit par l''installeur de Sentinelle XDR à chaque installation : ne pas modifier.' + $fin +
-                '// Vos propres réglages vont dans config.php (prioritaire) : voir config.sample.php.' + $fin +
-                'return [' + $fin +
-                '    ''data_dir'' => ' + (ConvertTo-ChainePhp (ConvertTo-CheminPhp $dataDir)) + ',' + $fin +
-                '];' + $fin
-            [System.IO.File]::WriteAllText($fichierInstalleur, $contenuInstalleur, (New-Object System.Text.UTF8Encoding($false)))
-            $verif = Invoke-Natif $php @('-l', $fichierInstalleur)
-            if ($verif.Code -ne 0) { Stop-Installation ('config\installeur.php contient une erreur : ' + $verif.Texte) }
+            $script:DonneesDemandees = $dataDir
+            $ligneHttps = ''
+            if ($etatHttps.Action -eq 'garder') { $ligneHttps = Get-LigneHttps $etatHttps $script:Port }
+            Write-ConfigInstallee $php $ligneHttps
             $fichierConfig = Join-Path $siteDir 'config\config.php'
             if (Test-Path -LiteralPath $fichierConfig) {
                 $octets = [System.IO.File]::ReadAllBytes($fichierConfig)
@@ -1169,7 +1219,37 @@ try {
             else { Write-Attention ('Analyse du réseau en échec : ' + (Get-Diagnostic $analyse)) }
 
             # =================================================================
-            # 5. Tâche planifiée
+            # 5. Connexion chiffrée : la console marche déjà, un échec ici la laisse simplement en HTTP
+            # =================================================================
+            $fichierRacine = Join-Path $siteDir 'certs\sentinelle-racine.pem'
+            if ($portHttps -ne '') {
+                Write-Etape 'Connexion chiffrée (HTTPS)'
+                $echecHttps = Install-Https $etatHttps $NomSite $cheminUrl
+                if ($echecHttps -eq '') {
+                    Save-RacineHttps $etatHttps.Racine $fichierRacine
+                    Write-ConfigInstallee $php (Get-LigneHttps $etatHttps $script:Port)
+                    $script:AdresseHttps = Get-AdresseHttps $etatHttps $cheminUrl
+                    $script:CodeHttps = Get-CodeHttps $etatHttps.Racine
+                    Write-Ok ('La console répond en HTTPS : ' + $script:AdresseHttps)
+                    try { Register-TacheHttps $etatHttps; Write-Ok ('Certificat renouvelé tout seul jusqu''en ' + $etatHttps.Feuilles[-1].NotAfter.Year + ' (tâche « ' + $script:HttpsTache + ' »)') }
+                    catch { Write-Attention ('Renouvellement automatique du certificat non programmé : ' + $_.Exception.Message + '. Relancez l''installation avant le ' + $etatHttps.Feuilles[0].NotAfter.ToString('dd/MM/yyyy') + '.') }
+                } else {
+                    Write-ConfigInstallee $php ''
+                    Write-Attention ('HTTPS non mis en place, la console reste en HTTP, sans chiffrement : ' + $echecHttps)
+                }
+            } elseif ($etatHttps.Action -eq 'retirer') {
+                Write-Etape 'Connexion chiffrée (HTTPS)'
+                try {
+                    Remove-Https $NomSite
+                    if (Test-Path -LiteralPath $fichierRacine) { Remove-Item -LiteralPath $fichierRacine -Force }
+                    Write-Ok 'HTTPS retiré : la console est en HTTP, sans chiffrement'
+                } catch { Write-Attention ('HTTPS retiré en partie : ' + $_.Exception.Message) }
+            }
+            # PHP garde parfois ses réglages en mémoire (OPcache) : il les relit avec un pool neuf
+            [void](Invoke-Appcmd ('recycle apppool /apppool.name:' + $NomPool))
+
+            # =================================================================
+            # 6. Tâche planifiée
             # =================================================================
             Write-Etape 'Surveillance continue (tâche planifiée)'
             $argumentsCurl = '-s -S -f -m 50 -o NUL'
@@ -1205,9 +1285,10 @@ try {
             } catch { Write-Attention ('Lancement d''essai de la tâche impossible : ' + $_.Exception.Message) }
 
             # =================================================================
-            # 6. Réseau et pare-feu
+            # 7. Réseau et pare-feu
             # =================================================================
-            if (-not $SansPareFeu -and ($profilsPublics.Count -gt 0 -or $reglesLarges.Count -gt 0 -or $regles80.Count -eq 0)) {
+            $ouvrirHttps = ($script:AdresseHttps -ne '' -and $reglesHttps.Count -eq 0)
+            if (-not $SansPareFeu -and ($profilsPublics.Count -gt 0 -or $reglesLarges.Count -gt 0 -or $regles80.Count -eq 0 -or $ouvrirHttps)) {
                 Write-Etape 'Réseau et pare-feu'
                 foreach ($profil in $profilsPublics) {
                     try { Set-NetConnectionProfile -InterfaceIndex $profil.InterfaceIndex -NetworkCategory Private -ErrorAction Stop; Write-Ok ('Réseau « ' + $profil.Name + ' » passé en profil Privé') }
@@ -1223,10 +1304,17 @@ try {
                         Write-Ok 'Port 80 ouvert au seul réseau de la maison'
                     } catch { Write-Attention ('Règle de pare-feu non créée : ' + $_.Exception.Message) }
                 }
+                if ($ouvrirHttps) {
+                    try {
+                        if (Get-NetFirewallRule -DisplayName $script:HttpsRegle -ErrorAction SilentlyContinue) { Remove-NetFirewallRule -DisplayName $script:HttpsRegle } # autre port, ou règle désactivée
+                        New-NetFirewallRule -DisplayName $script:HttpsRegle -Direction Inbound -Action Allow -Protocol TCP -LocalPort $portHttps -Profile 'Domain, Private' -RemoteAddress $adressesMaison -ErrorAction Stop | Out-Null
+                        Write-Ok ('Port ' + $portHttps + ' ouvert au seul réseau de la maison')
+                    } catch { Write-Attention ('Port ' + $portHttps + ' (HTTPS) non ouvert dans le pare-feu : ' + $_.Exception.Message) }
+                }
             }
 
             # =================================================================
-            # 7. AdGuard Home (facultatif) : voir les applications utilisées, filtrer pour les enfants
+            # 8. AdGuard Home (facultatif) : voir les applications utilisées, filtrer pour les enfants
             # =================================================================
             if (-not $SansAdGuard) {
                 Write-Etape 'AdGuard Home (facultatif, pour l''onglet Enfants)'
@@ -1269,22 +1357,22 @@ try {
             }
 
             # =================================================================
-            # 8. Résumé
+            # 9. Résumé
             # =================================================================
             Write-Etape 'Terminé'
             Write-Ligne ''
             Write-Ligne ('  Sur ce PC (création du mot de passe, la première fois) : ' + $script:UrlLocale) -ForegroundColor White
-            $ipv4 = @()
-            try { $ipv4 = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop | Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.)' } | Sort-Object -Property InterfaceIndex | Select-Object -ExpandProperty IPAddress) } catch { $ipv4 = @() }
-            $ipMaison = ''
-            try { $ipMaison = [string](@(Get-NetIPConfiguration -ErrorAction Stop | Where-Object { $null -ne $_.IPv4DefaultGateway -and [string]$_.NetAdapter.Status -eq 'Up' })[0].IPv4Address[0].IPAddress) } catch { $ipMaison = '' }
-            if ($ipMaison -eq '' -and $ipv4.Count -gt 0) { $ipMaison = [string]$ipv4[0] }
-            if ($ipMaison -ne '') { $script:AdresseMaison = $script:Schema + '://' + $ipMaison + $suffixePort + $cheminUrl }
-            foreach ($ip in $ipv4) {
-                if ($ip -eq $ipMaison) { $libelle = 'Depuis la maison (téléphone, tablette, PC)' }
-                elseif ($ip -match '^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.') { $libelle = 'Par le VPN Tailscale                      ' }
-                else { continue } # carte virtuelle (Hyper-V, WSL...) : injoignable depuis les autres appareils
-                Write-Ligne ('  ' + $libelle + ' : ' + $script:Schema + '://' + $ip + $suffixePort + $cheminUrl) -ForegroundColor White
+            if ($adressesPc.Count -eq 0) {
+                try { $adressesPc = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop | Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.)' } | Sort-Object -Property InterfaceIndex | Select-Object -First 1 -ExpandProperty IPAddress) } catch { $adressesPc = @() }
+            }
+            if ($script:AdresseHttps -ne '') { $script:AdresseMaison = $script:AdresseHttps }
+            elseif ($adressesPc.Count -gt 0) { $script:AdresseMaison = $script:Schema + '://' + $adressesPc[0] + $suffixePort + $cheminUrl }
+            if ($script:AdresseMaison -ne '') { Write-Ligne ('  Depuis la maison (téléphone, tablette, PC) : ' + $script:AdresseMaison) -ForegroundColor White }
+            # le VPN chiffre déjà l'échange : la console y accepte aussi http://
+            foreach ($ip in @($adressesPc | Where-Object { $_ -like '100.*' })) { Write-Ligne ('  Par le VPN Tailscale                       : ' + $script:Schema + '://' + $ip + $suffixePort + $cheminUrl) -ForegroundColor White }
+            if ($script:CodeHttps -ne '') {
+                Write-Ligne ''
+                Write-Ligne ('  CODE DU CERTIFICAT, à comparer sur chaque autre appareil : ' + $script:CodeHttps) -ForegroundColor White
             }
             Write-Ligne ''
             Write-Ligne '  Prochaines étapes :'
@@ -1292,6 +1380,10 @@ try {
             Write-Ligne '   2. Paramètres > Freebox : associez Sentinelle (validez avec la flèche droite sur l''écran de la Freebox).'
             Write-Ligne '   3. Freebox OS : bail DHCP statique pour ce PC, pare-feu IPv6 activé, aucune redirection de port vers ce PC.'
             Write-Ligne ('   4. Notez où sont vos données : ' + $dataDir + ' (à inclure dans vos sauvegardes).')
+            if ($script:CodeHttps -ne '') {
+                Write-Ligne '   5. Autres PC : lancez l''installateur .exe (« Poste de consultation ») et recopiez le code du certificat.'
+                Write-Ligne ('      Téléphones et tablettes : ouvrez ' + $script:Schema + '://' + $etatHttps.Adresses[0] + $suffixePort + $cheminUrl + ' et suivez la page. Le code reste affiché dans Paramètres.')
+            }
         }
     }
 } catch {

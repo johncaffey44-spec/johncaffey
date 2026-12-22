@@ -7,7 +7,8 @@
  *
  * Sécurité :
  *  - accessible uniquement depuis le réseau local (config/config.php › allowed_networks) ;
- *  - session obligatoire sauf « session », « setup », « login » et « agent » (rapports signés des PC, sans session) ;
+ *  - session obligatoire sauf « session », « setup », « login », « certificat » et « agent » (rapports signés des PC, sans session) ;
+ *  - une fois HTTPS mis en place par l'installateur, un autre appareil ne peut plus se connecter en clair (app/Https.php) ;
  *  - toute action (POST) exige le jeton anti-CSRF envoyé dans l'en-tête X-CSRF-Token ;
  *  - la mise en service (création du mot de passe) se fait depuis le serveur lui-même ;
  *  - chaque action est inscrite au journal d'audit.
@@ -72,12 +73,30 @@ try {
         json_out(200, ['ok' => true, 'data' => Collector::run(Network::make(), 'cron')]);
     }
 
+    /* ---------- certificat à faire accepter par les autres appareils (public : c'est son code, comparé à l'œil, qui fait foi) ---------- */
+    if ($action === 'certificat') {
+        $cert = Https::certificate();
+        if ($cert === null) json_out(404, ['ok' => false, 'error' => 'Cette console n\'a pas de certificat à installer.']);
+        header('Content-Type: application/x-x509-ca-cert');
+        header('Content-Disposition: inline; filename="Sentinelle-XDR.crt"');
+        header('Content-Length: ' . strlen($cert['der']));
+        echo $cert['der'];
+        exit;
+    }
+
     /* ---------- rapport signé de l'agent installé sur un PC (tools\Agent-Sentinelle.ps1) ---------- */
     if ($action === 'agent') {
         need_post();
         // ce type impose au navigateur de demander d'abord la permission : une page web piégée ne peut rien envoyer ici
         if (!str_starts_with(strtolower((string)($_SERVER['CONTENT_TYPE'] ?? '')), 'application/json')) json_out(415, ['ok' => false, 'error' => 'Type de contenu refusé.']);
         Pcs::receive((string)file_get_contents('php://input', false, null, 0, Pcs::MAX_BODY + 1));
+    }
+
+    /* ---------- HTTPS en place : ni mot de passe ni session en clair depuis un autre appareil ---------- */
+    if (Https::required() && Https::plain()) {
+        if ($action !== 'session') json_out(403, ['ok' => false, 'error' => 'Connexion en clair refusée.', 'hint' => 'Ouvrez ' . Https::url(), 'code' => 'https']);
+        // « needs_setup » : les installateurs reconnaissent une console à ce champ
+        json_out(200, ['ok' => true, 'data' => ['plain' => true, 'authenticated' => false, 'needs_setup' => false, 'csrf' => null, 'version' => XDR_VERSION, 'https' => false, 'secure' => Https::offer(false)]]);
     }
 
     Auth::start();
@@ -93,7 +112,7 @@ try {
         json_out(200, ['ok' => true, 'data' => [
             'authenticated' => $u !== null, 'needs_setup' => Auth::needsSetup(), 'setup_allowed' => is_local_request(),
             'totp' => Auth::totpEnabled(), 'csrf' => $u ? Auth::csrf() : null, 'mode' => Network::isDemo() ? 'demo' : 'freebox',
-            'version' => XDR_VERSION, 'https' => is_https(), 'poll' => (int)Settings::get('poll_seconds'),
+            'version' => XDR_VERSION, 'https' => is_https(), 'poll' => (int)Settings::get('poll_seconds'), 'secure' => Https::offer($u !== null),
         ]]);
     }
     if ($action === 'setup') {
@@ -120,7 +139,8 @@ try {
     } else {
         session_write_close(); // libère la session : les rafraîchissements en parallèle ne s'attendent pas
     }
-    if (Db::kv('ui_https') !== (is_https() ? '1' : '0')) Db::setKv('ui_https', is_https() ? '1' : '0');
+    $sure = Https::plain() ? '0' : '1'; // « 0 » : la console s'utilise en clair sur le réseau de la maison
+    if (Db::kv('ui_https') !== $sure) Db::setKv('ui_https', $sure);
 
     if ($action === 'speed_down') {
         // test de réception appareil ↔ serveur : données aléatoires (incompressibles), sans mise en tampon
@@ -292,6 +312,7 @@ try {
                 'cron' => ['last' => (int)Db::kv('cron_last', '0'), 'key' => (string)Db::kv('cron_key'),
                     'path' => rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/'))), '/') . '/api.php'],
                 'totp' => Auth::totpEnabled(),
+                'https' => Https::view(),
                 'diag' => diagnostics(),
             ];
         })(),
@@ -548,7 +569,9 @@ function diagnostics(): array
         ['label' => 'Extension mbstring', 'ok' => $ext('mbstring'), 'fix' => 'php.ini : extension=mbstring'],
         ['label' => 'Lecture des flux RSS (SimpleXML)', 'ok' => $ext('simplexml'), 'fix' => 'php.ini : extension=simplexml'],
         ['label' => 'Dossier de données accessible en écriture', 'ok' => is_writable(data_dir()), 'fix' => 'Droit « Modification » pour IIS_IUSRS et IUSR sur le dossier data.'],
-        ['label' => 'Connexion HTTPS à cette interface', 'ok' => is_https(), 'fix' => 'Recommandé : liaison HTTPS dans IIS (voir le guide).', 'warn' => true],
+        Https::config() === null
+            ? ['label' => 'Connexion chiffrée à la console (HTTPS)', 'ok' => is_https(), 'fix' => 'Relancez l\'installateur sur le serveur : il met le HTTPS en place.', 'warn' => true]
+            : ['label' => 'Connexion chiffrée à la console (HTTPS)', 'ok' => Https::status()['ok'], 'fix' => 'En panne : ' . Https::status()['error'] . '. Relancez l\'installateur sur le serveur.'],
         ['label' => 'Tâche planifiée (surveillance continue)', 'ok' => (int)Db::kv('cron_last', '0') > time() - 900,
             'fix' => 'Relancez INSTALLER.cmd (en administrateur) : il recrée la tâche planifiée.', 'warn' => true],
         ['label' => 'Autorités de certification pour HTTPS (actualités)', 'ok' => PHP_OS_FAMILY !== 'Windows' || (bool)ini_get('curl.cainfo') || defined('CURLSSLOPT_NATIVE_CA'),

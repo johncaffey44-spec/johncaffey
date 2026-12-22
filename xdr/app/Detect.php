@@ -316,11 +316,7 @@ final class Detect
         }
 
         /* ---------------- Sentinelle elle-même ---------------- */
-        if (Db::kv('ui_https', '1') === '0') {
-            $d->add('xdr_http', 'xdr', 'faible', 'Interface Sentinelle ouverte en HTTP (non chiffré)',
-                'Votre mot de passe Sentinelle circule en clair sur le réseau local : un appareil piraté de la maison pourrait l\'intercepter.',
-                'Activez HTTPS sur IIS (certificat auto-signé, voir le guide d\'installation).');
-        }
+        foreach (Https::problems() as [$rule, $sev, $title, $detail, $fix]) $d->add($rule, 'xdr', $sev, $title, $detail, $fix);
         if (!$net->fbx->isDemo() && str_starts_with((string)($net->fbx->info()['base'] ?? ''), 'http:')) {
             $d->add('fbx_http', 'xdr', 'faible', 'Liaison Sentinelle ↔ Freebox non chiffrée',
                 'Le jeton de session circule en clair entre ce serveur et la box.', 'Gardez l\'adresse https://mafreebox.freebox.fr dans Paramètres › Freebox.');
