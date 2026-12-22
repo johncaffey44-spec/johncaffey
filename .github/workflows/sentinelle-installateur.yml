@@ -40,12 +40,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        essai: [Installateur, Agent]
+        essai: [Installateur, Agent, Suivi]
         systeme:
           - { nom: Windows 11, image: windows-11-arm }
           - { nom: Windows Server, image: windows-latest }
     runs-on: ${{ matrix.systeme.image }}
-    timeout-minutes: 45
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,6 +55,7 @@ jobs:
           name: sentinelle-xdr
           path: sortie
       - name: Essayer
+        timeout-minutes: 30 # un essai bloqué s'arrête, et ses journaux sont gardés quand même
         shell: powershell
         run: .\xdr\installeur\essais\Essayer-${{ matrix.essai }}.ps1 -Dossier sortie -Resultats resultats
       - uses: actions/upload-artifact@v4

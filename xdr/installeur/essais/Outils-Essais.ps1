@@ -1,6 +1,6 @@
 ﻿<#
     Outils communs aux essais automatiques sur Windows : contrôles, journaux, requêtes, faux serveur Sentinelle, agent.
-    Chargé par Essayer-Installateur.ps1 et Essayer-Agent.ps1, qui fournissent $Dossier et $Resultats.
+    Chargé par Essayer-Installateur.ps1, Essayer-Agent.ps1 et Essayer-Suivi.ps1, qui fournissent $Dossier et $Resultats.
 #>
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -23,7 +23,8 @@ New-Item -ItemType Directory -Path $Resultats -Force | Out-Null
 $Resultats = (Resolve-Path $Resultats).Path
 $script:Echecs = New-Object 'System.Collections.Generic.List[string]'
 
-function Titre([string]$Texte) { Write-Host ''; Write-Host ('=== ' + $Texte + ' ===') }
+$script:Depart = [System.Diagnostics.Stopwatch]::StartNew()
+function Titre([string]$Texte) { Write-Host ''; Write-Host ('=== ' + $Texte + ' === ' + [int]$script:Depart.Elapsed.TotalSeconds + ' s') }
 function Verifier([string]$Quoi, $Vrai, $Constat = '') {
     if ($Vrai) { Write-Host ('  OK      ' + $Quoi); return }
     Write-Host ('::error::' + $Quoi + ' [' + ([string]$Constat -replace '\s+', ' ') + ']')
@@ -139,14 +140,16 @@ $fichierEnvoi = Join-Path $dossierAgent 'etat\dernier-envoi.json'
 
 # Lit un fichier JSON sans gêner l'agent, qui l'écrit peut-être au même moment
 function Lire-Json([string]$Chemin) {
-    for ($essai = 1; ; $essai++) {
+    $echec = 'fichier vide'
+    for ($essai = 1; $essai -le 25; $essai++) {
         try {
             $flux = New-Object System.IO.FileStream($Chemin, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]'ReadWrite, Delete')
             try { $contenu = (New-Object System.IO.StreamReader($flux)).ReadToEnd() | ConvertFrom-Json } finally { $flux.Close() }
             if ($null -ne $contenu) { return $contenu }
-        } catch { if ($essai -ge 10) { throw } }
+        } catch { $echec = $_.Exception.Message }
         Start-Sleep -Milliseconds 200
     }
+    throw ('Lecture impossible : ' + $Chemin + ' (' + $echec + ')')
 }
 function Lire-Reglages { return (Lire-Json (Join-Path $dossierAgent 'agent.json')) }
 function Lire-Memoire { return (Lire-Json (Join-Path $dossierAgent 'etat\memoire.json')) }
@@ -192,4 +195,37 @@ function Controler-SansAgent([string]$Quand) {
     if (Test-Path -LiteralPath $raccourciAgent) { $restes += 'raccourci' }
     if (Cle-Agent) { $restes += 'clé' }
     Verifier ('aucune trace de l''agent ' + $Quand) ($restes.Count -eq 0) ($restes -join ', ')
+}
+# Fait passer l'agent tout de suite (la minute d'attente entre deux envois est sautée) ; rend son résultat
+function Faire-Passer {
+    $enCours = @(267009, 267011, 267045) # en cours, jamais lancée, en file d'attente
+    $fichier = Join-Path $dossierAgent 'etat\memoire.json'
+    $limite = (Get-Date).AddSeconds(150)
+    while ($enCours -contains (Resultat-Agent) -and (Get-Date) -lt $limite) { Start-Sleep -Milliseconds 500 }
+    [System.IO.File]::WriteAllText($fichier, ([System.IO.File]::ReadAllText($fichier) -replace '"essai": \d+', '"essai": 0'))
+    Start-ScheduledTask -TaskName $tacheAgent
+    do { # l'agent note son essai dès qu'il commence, sauf si Windows le bride (résultat 20)
+        Start-Sleep -Milliseconds 700
+        $resultat = Resultat-Agent
+    } while (($enCours -contains $resultat -or ($resultat -ne 20 -and [int64](Lire-Memoire).essai -eq 0)) -and (Get-Date) -lt $limite)
+    return $resultat
+}
+function Dernier-Resultat { return [string](Lire-Memoire).resultats[0] }
+
+# Antivirus et pare-feu comme chez vous : protection en temps réel, aucune exclusion (ces machines excluent leurs disques
+# entiers), définitions à jour. Rend l'état de Microsoft Defender.
+function Preparer-Protections {
+    Set-MpPreference -DisableRealtimeMonitoring $false
+    Remove-MpPreference -ExclusionPath 'C:\', 'D:\'
+    Set-NetFirewallProfile -All -Enabled True
+    $maj = Update-MpSignature -AsJob
+    if ($null -eq (Wait-Job $maj -Timeout 180)) { Write-Host '  mise à jour de Defender : toujours en cours après 3 minutes' }
+    else { try { Receive-Job $maj -ErrorAction Stop | Out-Null } catch { Write-Host ('  mise à jour de Defender : ' + $_.Exception.Message) } }
+    $limite = (Get-Date).AddSeconds(240)
+    do { # Defender redémarre s'il vient de se mettre à jour
+        Start-Sleep -Seconds 5
+        try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { $mp = $null }
+    } while (($null -eq $mp -or -not $mp.RealTimeProtectionEnabled) -and (Get-Date) -lt $limite)
+    Write-Host ('  Microsoft Defender : ' + $mp.AMRunningMode + ', temps réel ' + $mp.RealTimeProtectionEnabled + ', protégé contre les falsifications ' + $mp.IsTamperProtected + ', définitions du ' + $mp.AntivirusSignatureLastUpdated)
+    return $mp
 }
