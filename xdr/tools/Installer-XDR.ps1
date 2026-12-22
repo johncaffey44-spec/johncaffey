@@ -1016,12 +1016,15 @@ try {
                 }
                 Write-Ok ('Sentinelle ' + $versionSource + ' copiée dans ' + $siteDir)
             }
-            $droits = Invoke-Natif $icacls @($siteDir, '/grant', ('*' + $sidPool + ':(OI)(CI)RX'), '/C', '/Q')
-            if ($droits.Code -ne 0) { Write-Attention ('Droit de lecture du pool sur ' + $siteDir + ' : ' + $droits.Texte) }
             $sidsSite = @(Get-SidModifiant @($siteDir, (Join-Path $siteDir 'api.php')))
             if ($sidsSite.Count -gt 0) {
                 [void](Invoke-Natif $icacls @($siteDir, '/inheritance:d', '/C', '/Q'))
                 [void](Invoke-Natif $icacls (@($siteDir, '/remove:g') + @($sidsSite | ForEach-Object { '*' + $_ }) + @('/T', '/C', '/Q')))
+            }
+            # après le retrait : le pool de Sentinelle a pu en faire partie, et doit au moins lire le site
+            $droits = Invoke-Natif $icacls @($siteDir, '/grant', ('*' + $sidPool + ':(OI)(CI)RX'), '/C', '/Q')
+            if ($droits.Code -ne 0) { Write-Attention ('Droit de lecture du pool sur ' + $siteDir + ' : ' + $droits.Texte) }
+            if ($sidsSite.Count -gt 0) {
                 $reste = @(Get-SidModifiant @($siteDir, (Join-Path $siteDir 'api.php')))
                 if ($reste.Count -gt 0) { Write-Attention ($siteDir + ' reste modifiable par ' + (Get-NomsComptes $reste) + ' : une autre application web pourrait modifier Sentinelle. Retirez-leur ce droit (Propriétés du dossier, onglet Sécurité).') }
                 else { Write-Ok ($siteDir + ' : les autres applications web ne peuvent plus le modifier') }

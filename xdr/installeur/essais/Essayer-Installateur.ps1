@@ -379,6 +379,7 @@ Verifier 'mot de passe créé dans la 1.2.2' ((Demander ($base + 'api.php?action
 Verifier-Depuis 'ecrire' 'C:\PHP\essai.txt' 'possible'
 Verifier-Depuis 'ecrire' 'C:\inetpub\wwwroot\xdr\essai.txt' 'possible'
 Verifier-Depuis 'lire' 'C:\SentinelleDonnees\xdr.sqlite' 'refuse'
+[void](Natif 'icacls.exe' @('C:\inetpub\wwwroot\xdr', '/grant', 'IIS AppPool\SentinelleXDR:(OI)(CI)M')) # droits élargis à la main lors d'un dépannage
 
 Titre 'Mise à jour de cette ancienne version, à l''écran'
 Open-Assistant $setup
@@ -392,6 +393,8 @@ Controler-Autres 'après la mise à jour'
 Verifier-Depuis 'ecrire' 'C:\inetpub\wwwroot\xdr\essai.txt' 'refuse'
 Verifier-Depuis 'modifier' 'C:\inetpub\wwwroot\xdr\api.php' 'refuse'
 Verifier-Depuis 'lire' 'C:\SentinelleDonnees\xdr.sqlite' 'refuse'
+$droits = @((Get-Acl 'C:\inetpub\wwwroot\xdr').Access | Where-Object { [string]$_.IdentityReference -match 'SentinelleXDR' } | ForEach-Object { [string]$_.FileSystemRights })
+Verifier 'Sentinelle lit ses propres fichiers sans pouvoir les modifier' (($droits -join ' ; ') -eq 'ReadAndExecute, Synchronize') ($droits -join ' ; ')
 Verifier-Depuis 'ecrire' 'C:\inetpub\wwwroot\boussole\essai.txt' 'possible' # ses propres droits n'ont pas changé
 Verifier 'C:\PHP ouvert aux autres applications : signalé, avec le chemin du guide' ($script:Journal -match 'C:\\PHP est modifiable par «[^\r\n]*\\paquet\\README\.md,' -and (Test-Path (Join-Path $programme 'paquet\README.md')))
 Verifier-Depuis 'ecrire' 'C:\PHP\essai.txt' 'possible' # signalé, mais pas modifié : ce PHP est commun
