@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [windows-latest, windows-11-arm, windows-2022]
+        image: [windows-latest, windows-11-arm]
     runs-on: ${{ matrix.image }}
     timeout-minutes: 25
     steps:
@@ -46,9 +46,10 @@ jobs:
           $script:n = 0
           function Provoquer([string]$Quand) {
               $script:n++; $avant = Get-Date; $d = Nombre 'C:\essai\debut.txt'
-              Add-MpPreference -ExclusionPath ('C:\essai-exclusion-' + $script:n)
+              for ($i = 0; $i -lt 20; $i++) { try { Add-MpPreference -ExclusionPath ('C:\essai-exclusion-' + $script:n) -ErrorAction Stop; break } catch { Start-Sleep -Seconds 3 } } # Defender redemarre
+              $avant = Get-Date
               Start-Sleep -Seconds 14
-              $vus = @(Get-WinEvent -FilterHashtable @{ LogName = $canal; Id = 5007; StartTime = $avant.AddSeconds(-1) } -ErrorAction SilentlyContinue).Count
+              $vus = @(Get-WinEvent -FilterHashtable @{ LogName = $canal; Id = 5007; StartTime = $avant.AddSeconds(-2) } -ErrorAction SilentlyContinue).Count
               Dire ('[' + $Quand + '] evenements : ' + $vus + ' ; reaction : ' + $(if ((Nombre 'C:\essai\debut.txt') -gt $d) { 'OUI' } else { 'NON' }) + ' (debuts ' + (Nombre 'C:\essai\debut.txt') + ', fins ' + (Nombre 'C:\essai\fin.txt') + ')')
           }
           function Etat([string]$Nom) {
