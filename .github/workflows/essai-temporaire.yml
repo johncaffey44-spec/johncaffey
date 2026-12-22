@@ -9,46 +9,390 @@ permissions:
   contents: read
 
 jobs:
-  https:
-    name: HTTPS par le nom
-    runs-on: windows-latest
-    timeout-minutes: 10
+  sonde:
+    name: ${{ matrix.cas }} ${{ matrix.numero }}
+    strategy:
+      fail-fast: false
+      matrix:
+        cas: [agent, temoin]
+        numero: [1, 2, 3]
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    env:
+      CAS: ${{ matrix.cas }}
     steps:
       - uses: actions/checkout@v4
-      - name: Essayer
+      - name: a-installer
+        timeout-minutes: 8
         shell: powershell
         run: |
+          $Nom = 'a-installer'
           $ErrorActionPreference = 'Stop'
           $ProgressPreference = 'SilentlyContinue'
-          $ip = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).IPv4Address[0].IPAddress
-          $c = New-SelfSignedCertificate -FriendlyName "Sentinelle XDR" -Subject "CN=$env:COMPUTERNAME" -TextExtension "2.5.29.17={text}DNS=$env:COMPUTERNAME&DNS=localhost&IPAddress=$ip" -CertStoreLocation Cert:\LocalMachine\My -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddDays(820)
-          Export-Certificate -Cert $c -FilePath C:\Sentinelle.cer | Out-Null
-          & netsh.exe http add sslcert ipport=0.0.0.0:8443 ('certhash=' + $c.Thumbprint) 'appid={4dc3e181-e14b-4a21-b022-59fc669b0914}' certstorename=MY
-          $faux = Start-Job -ArgumentList 8443 {
-              param($Port)
-              $h = New-Object System.Net.HttpListener
-              $h.Prefixes.Add('https://+:' + $Port + '/'); $h.Start()
-              while ($true) {
-                  $c = $h.GetContext()
-                  $texte = '{"ok":true,"data":{"needs_setup":false,"setup_allowed":false,"authenticated":false,"version":"1.4.0","state":"ok"}}'
-                  if ($c.Request.HttpMethod -eq 'POST') { $l = New-Object System.IO.StreamReader($c.Request.InputStream); [void]$l.ReadToEnd() }
-                  $o = [System.Text.Encoding]::UTF8.GetBytes($texte)
-                  $c.Response.ContentType = 'application/json; charset=utf-8'
-                  $c.Response.OutputStream.Write($o, 0, $o.Length); $c.Response.Close()
-              }
+          $dossier = Join-Path $env:ProgramFiles 'Sentinelle XDR\agent'
+          $agent = Join-Path $dossier 'Agent-Sentinelle.ps1'
+          $trace = Join-Path $dossier 'etat\trace.txt'
+          $memoire = Join-Path $dossier 'etat\memoire.json'
+          $rapport = 'C:\Rapport\' + $Nom + '.txt'
+          New-Item -ItemType Directory 'C:\Rapport' -Force | Out-Null
+          function Dire([string]$Texte) { $l = [DateTime]::Now.ToString('HH:mm:ss') + ' ' + $Texte; Write-Host $l; [System.IO.File]::AppendAllText($rapport, $l + "`r`n") }
+          function Temps-Processus([string]$Quoi) {
+              $s = 0.0
+              foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Quoi + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
+              return $s
           }
-          & certutil.exe -f -addstore Root C:\Sentinelle.cer
-          Write-Host ('nom ' + $env:COMPUTERNAME + ' / ' + [System.Net.Dns]::GetHostName() + ' : ' + ([System.Net.Dns]::GetHostAddresses($env:COMPUTERNAME) -join ', '))
-          Write-Host (($c.Extensions | ForEach-Object { $_.Oid.FriendlyName + ' = ' + $_.Format($false) }) -join ' | ')
-          foreach ($n in 1..60) { $k = & curl.exe -s -k -o NUL -w '%{http_code}' ('https://' + $ip + ':8443/xdr/'); if ($k -eq '200') { break }; Start-Sleep -Seconds 1 }
-          $ErrorActionPreference = 'Continue'
-          foreach ($h in @($ip, $env:COMPUTERNAME, 'localhost')) {
-              $u = 'https://' + $h + ':8443/xdr/'
-              Write-Host ('################ ' + $u)
-              Write-Host ('curl : ' + (& curl.exe -sS -o NUL -w '%{http_code} %{remote_ip}' $u 2>&1))
-              try { $q = [System.Net.WebRequest]::Create($u); $q.Proxy = $null; $r = $q.GetResponse(); Write-Host ('.NET : ' + [int]$r.StatusCode); $r.Close() }
-              catch { $e = $_.Exception; while ($null -ne $e) { Write-Host ('.NET : ' + $e.GetType().Name + ' ' + $e.Status + ' : ' + $e.Message); $e = $e.InnerException } }
-              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File xdr\tools\Agent-Sentinelle.ps1 -Installer -Serveur $u
-              Write-Host ('agent : code ' + $LASTEXITCODE)
+          function Passer([string]$Titre) {
+              if ($env:CAS -ne 'agent') { Dire ('temoin : attente de 20 s a la place de ' + $Titre); Start-Sleep -Seconds 20; return }
+              [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
+              Remove-Item $trace -ErrorAction SilentlyContinue
+              $av = Temps-Processus 'MsMpEng.exe'
+              $chrono = [System.Diagnostics.Stopwatch]::StartNew()
+              $t = [DateTime]::Now
+              Start-ScheduledTask -TaskName 'SondeAgent'
+              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+              Dire ('## ' + $Titre + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
+              if (Test-Path $trace) { Dire ("trace`r`n" + [System.IO.File]::ReadAllText($trace)) }
           }
+          function Defender {
+              $mp = Get-MpComputerStatus
+              $pref = Get-MpPreference
+              Dire ('temps reel ' + $mp.RealTimeProtectionEnabled + ', falsifications ' + $mp.IsTamperProtected + ', cloud ' + $pref.MAPSReporting + ', niveau ' + $pref.CloudBlockLevel + ', delai ' + $pref.CloudExtendedTimeout + ', exclusions ' + ($pref.ExclusionPath -join ' ') + ', analyse ' + $mp.QuickScanStartTime + ' ' + $mp.QuickScanEndTime)
+              foreach ($e in @(Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -MaxEvents 25 -ErrorAction SilentlyContinue)) { Dire ('defender ' + $e.TimeCreated.ToString('HH:mm:ss') + ' ' + $e.Id + ' ' + (($e.Message -replace '\s+', ' ') + (' ' * 400)).Substring(0, 400).Trim()) }
+              $o = Get-CimInstance Win32_OperatingSystem
+              Dire ('memoire libre ' + [int]($o.FreePhysicalMemory / 1024) + ' Mo sur ' + [int]($o.TotalVisibleMemorySize / 1024))
+              foreach ($p in @(Get-Process | Sort-Object CPU -Descending | Select-Object -First 8)) { Dire ('processus ' + $p.ProcessName + ' cpu ' + [int]$p.CPU + ' s, ' + [int]($p.WorkingSet64 / 1048576) + ' Mo') }
+          }
+          if ($env:CAS -eq 'agent') {
+          $ip = [string]@(Get-NetIPConfiguration | Where-Object { $null -ne $_.IPv4DefaultGateway })[0].IPv4Address[0].IPAddress
+          Set-Content 'C:\Rapport\serveur.ps1' @'
+          $h = New-Object System.Net.HttpListener
+          $h.Prefixes.Add('http://+:8099/'); $h.Start()
+          while ($true) {
+              $c = $h.GetContext()
+              $texte = '{"ok":true,"data":{"needs_setup":false,"setup_allowed":false,"authenticated":false,"version":"1.4.0","state":"ok"}}'
+              if ($c.Request.HttpMethod -eq 'POST') { $l = New-Object System.IO.StreamReader($c.Request.InputStream); [void]$l.ReadToEnd() }
+              $o = [System.Text.Encoding]::UTF8.GetBytes($texte)
+              $c.Response.ContentType = 'application/json; charset=utf-8'
+              $c.Response.OutputStream.Write($o, 0, $o.Length); $c.Response.Close()
+          }
+          '@
+          Start-Process powershell.exe -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File C:\Rapport\serveur.ps1' -WindowStyle Hidden
+          foreach ($n in 1..60) { try { [void](Invoke-WebRequest ('http://' + $ip + ':8099/xdr/') -UseBasicParsing -TimeoutSec 5); break } catch { Start-Sleep -Seconds 1 } }
+          $chrono = [System.Diagnostics.Stopwatch]::StartNew()
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File xdr\tools\Agent-Sentinelle.ps1 -Installer -Serveur ('http://' + $ip + ':8099/xdr/')
+          Dire ('installation : code ' + $LASTEXITCODE + ', ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s')
+          Unregister-ScheduledTask -TaskName 'Sentinelle XDR - Etat du PC' -Confirm:$false
+          $utf8 = New-Object System.Text.UTF8Encoding($true)
+          $s = [System.IO.File]::ReadAllText($agent, $utf8)
+          $s = $s.Replace("`$ErrorActionPreference = 'Stop'", @'
+          $ErrorActionPreference = 'Stop'
+          function Trace([string]$Ou) { $p = [System.Diagnostics.Process]::GetCurrentProcess(); [System.IO.File]::AppendAllText('TRACE', ([DateTime]::Now.ToString('HH:mm:ss.fff') + ' cpu ' + $p.TotalProcessorTime.TotalSeconds.ToString('0.00') + ' ' + $Ou + "`r`n")) }
+          Trace ('premiere ligne ; processus demarre a ' + [System.Diagnostics.Process]::GetCurrentProcess().StartTime.ToString('HH:mm:ss.fff'))
+          '@.Replace('TRACE', $trace))
+          foreach ($point in @(
+                  @('function Read-Partie([string]$Nom, [scriptblock]$Lecture) {', 'Trace (''debut '' + $Nom)'),
+                  @('function Send-Etat {', 'Trace ''Send-Etat'''),
+                  @('$chemin = Get-Chemin $adresse', 'Trace ''chemin trouve'''),
+                  @('$texte = ConvertTo-JsonLisible $etat', 'Trace ''etat lu'''),
+                  @('$r = Send-Message ([string]$reglages.serveur) $texte ([string]$reglages.n)', 'Trace ''message envoye'''))) {
+              $i = $s.IndexOf($point[0]); if ($i -lt 0) { throw ('introuvable : ' + $point[0]) }
+              $s = $s.Insert($i + $point[0].Length, "`r`n" + $point[1])
+          }
+          $s = $s.Replace('    exit $script:CodeSortie' + "`r`n}", '    Trace ''fin''' + "`r`n" + '    exit $script:CodeSortie' + "`r`n}")
+          [System.IO.File]::WriteAllText($agent, $s, $utf8)
+          $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $agent + '"')
+          Register-ScheduledTask -TaskName 'SondeAgent' -Action $action -Principal (New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\LOCAL SERVICE' -LogonType ServiceAccount) -Force | Out-Null
+          }
+          Defender
           exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.cas }}-${{ matrix.numero }}-a-installer
+          path: C:\Rapport\a-installer.txt
+      - name: b-passages-exclusions
+        timeout-minutes: 8
+        shell: powershell
+        run: |
+          $Nom = 'b-passages-exclusions'
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $dossier = Join-Path $env:ProgramFiles 'Sentinelle XDR\agent'
+          $agent = Join-Path $dossier 'Agent-Sentinelle.ps1'
+          $trace = Join-Path $dossier 'etat\trace.txt'
+          $memoire = Join-Path $dossier 'etat\memoire.json'
+          $rapport = 'C:\Rapport\' + $Nom + '.txt'
+          New-Item -ItemType Directory 'C:\Rapport' -Force | Out-Null
+          function Dire([string]$Texte) { $l = [DateTime]::Now.ToString('HH:mm:ss') + ' ' + $Texte; Write-Host $l; [System.IO.File]::AppendAllText($rapport, $l + "`r`n") }
+          function Temps-Processus([string]$Quoi) {
+              $s = 0.0
+              foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Quoi + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
+              return $s
+          }
+          function Passer([string]$Titre) {
+              if ($env:CAS -ne 'agent') { Dire ('temoin : attente de 20 s a la place de ' + $Titre); Start-Sleep -Seconds 20; return }
+              [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
+              Remove-Item $trace -ErrorAction SilentlyContinue
+              $av = Temps-Processus 'MsMpEng.exe'
+              $chrono = [System.Diagnostics.Stopwatch]::StartNew()
+              $t = [DateTime]::Now
+              Start-ScheduledTask -TaskName 'SondeAgent'
+              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+              Dire ('## ' + $Titre + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
+              if (Test-Path $trace) { Dire ("trace`r`n" + [System.IO.File]::ReadAllText($trace)) }
+          }
+          function Defender {
+              $mp = Get-MpComputerStatus
+              $pref = Get-MpPreference
+              Dire ('temps reel ' + $mp.RealTimeProtectionEnabled + ', falsifications ' + $mp.IsTamperProtected + ', cloud ' + $pref.MAPSReporting + ', niveau ' + $pref.CloudBlockLevel + ', delai ' + $pref.CloudExtendedTimeout + ', exclusions ' + ($pref.ExclusionPath -join ' ') + ', analyse ' + $mp.QuickScanStartTime + ' ' + $mp.QuickScanEndTime)
+              foreach ($e in @(Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -MaxEvents 25 -ErrorAction SilentlyContinue)) { Dire ('defender ' + $e.TimeCreated.ToString('HH:mm:ss') + ' ' + $e.Id + ' ' + (($e.Message -replace '\s+', ' ') + (' ' * 400)).Substring(0, 400).Trim()) }
+              $o = Get-CimInstance Win32_OperatingSystem
+              Dire ('memoire libre ' + [int]($o.FreePhysicalMemory / 1024) + ' Mo sur ' + [int]($o.TotalVisibleMemorySize / 1024))
+              foreach ($p in @(Get-Process | Sort-Object CPU -Descending | Select-Object -First 8)) { Dire ('processus ' + $p.ProcessName + ' cpu ' + [int]$p.CPU + ' s, ' + [int]($p.WorkingSet64 / 1048576) + ' Mo') }
+          }
+          Passer 'agent 1'
+          Passer 'agent 2'
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.cas }}-${{ matrix.numero }}-b-passages-exclusions
+          path: C:\Rapport\b-passages-exclusions.txt
+      - name: c-sans-exclusion
+        timeout-minutes: 8
+        shell: powershell
+        run: |
+          $Nom = 'c-sans-exclusion'
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $dossier = Join-Path $env:ProgramFiles 'Sentinelle XDR\agent'
+          $agent = Join-Path $dossier 'Agent-Sentinelle.ps1'
+          $trace = Join-Path $dossier 'etat\trace.txt'
+          $memoire = Join-Path $dossier 'etat\memoire.json'
+          $rapport = 'C:\Rapport\' + $Nom + '.txt'
+          New-Item -ItemType Directory 'C:\Rapport' -Force | Out-Null
+          function Dire([string]$Texte) { $l = [DateTime]::Now.ToString('HH:mm:ss') + ' ' + $Texte; Write-Host $l; [System.IO.File]::AppendAllText($rapport, $l + "`r`n") }
+          function Temps-Processus([string]$Quoi) {
+              $s = 0.0
+              foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Quoi + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
+              return $s
+          }
+          function Passer([string]$Titre) {
+              if ($env:CAS -ne 'agent') { Dire ('temoin : attente de 20 s a la place de ' + $Titre); Start-Sleep -Seconds 20; return }
+              [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
+              Remove-Item $trace -ErrorAction SilentlyContinue
+              $av = Temps-Processus 'MsMpEng.exe'
+              $chrono = [System.Diagnostics.Stopwatch]::StartNew()
+              $t = [DateTime]::Now
+              Start-ScheduledTask -TaskName 'SondeAgent'
+              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+              Dire ('## ' + $Titre + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
+              if (Test-Path $trace) { Dire ("trace`r`n" + [System.IO.File]::ReadAllText($trace)) }
+          }
+          function Defender {
+              $mp = Get-MpComputerStatus
+              $pref = Get-MpPreference
+              Dire ('temps reel ' + $mp.RealTimeProtectionEnabled + ', falsifications ' + $mp.IsTamperProtected + ', cloud ' + $pref.MAPSReporting + ', niveau ' + $pref.CloudBlockLevel + ', delai ' + $pref.CloudExtendedTimeout + ', exclusions ' + ($pref.ExclusionPath -join ' ') + ', analyse ' + $mp.QuickScanStartTime + ' ' + $mp.QuickScanEndTime)
+              foreach ($e in @(Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -MaxEvents 25 -ErrorAction SilentlyContinue)) { Dire ('defender ' + $e.TimeCreated.ToString('HH:mm:ss') + ' ' + $e.Id + ' ' + (($e.Message -replace '\s+', ' ') + (' ' * 400)).Substring(0, 400).Trim()) }
+              $o = Get-CimInstance Win32_OperatingSystem
+              Dire ('memoire libre ' + [int]($o.FreePhysicalMemory / 1024) + ' Mo sur ' + [int]($o.TotalVisibleMemorySize / 1024))
+              foreach ($p in @(Get-Process | Sort-Object CPU -Descending | Select-Object -First 8)) { Dire ('processus ' + $p.ProcessName + ' cpu ' + [int]$p.CPU + ' s, ' + [int]($p.WorkingSet64 / 1048576) + ' Mo') }
+          }
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Remove-MpPreference -ExclusionPath 'C:\', 'D:\'
+          Start-Sleep -Seconds 10
+          Defender
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.cas }}-${{ matrix.numero }}-c-sans-exclusion
+          path: C:\Rapport\c-sans-exclusion.txt
+      - name: d-passages-reels
+        timeout-minutes: 8
+        shell: powershell
+        run: |
+          $Nom = 'd-passages-reels'
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $dossier = Join-Path $env:ProgramFiles 'Sentinelle XDR\agent'
+          $agent = Join-Path $dossier 'Agent-Sentinelle.ps1'
+          $trace = Join-Path $dossier 'etat\trace.txt'
+          $memoire = Join-Path $dossier 'etat\memoire.json'
+          $rapport = 'C:\Rapport\' + $Nom + '.txt'
+          New-Item -ItemType Directory 'C:\Rapport' -Force | Out-Null
+          function Dire([string]$Texte) { $l = [DateTime]::Now.ToString('HH:mm:ss') + ' ' + $Texte; Write-Host $l; [System.IO.File]::AppendAllText($rapport, $l + "`r`n") }
+          function Temps-Processus([string]$Quoi) {
+              $s = 0.0
+              foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Quoi + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
+              return $s
+          }
+          function Passer([string]$Titre) {
+              if ($env:CAS -ne 'agent') { Dire ('temoin : attente de 20 s a la place de ' + $Titre); Start-Sleep -Seconds 20; return }
+              [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
+              Remove-Item $trace -ErrorAction SilentlyContinue
+              $av = Temps-Processus 'MsMpEng.exe'
+              $chrono = [System.Diagnostics.Stopwatch]::StartNew()
+              $t = [DateTime]::Now
+              Start-ScheduledTask -TaskName 'SondeAgent'
+              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+              Dire ('## ' + $Titre + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
+              if (Test-Path $trace) { Dire ("trace`r`n" + [System.IO.File]::ReadAllText($trace)) }
+          }
+          function Defender {
+              $mp = Get-MpComputerStatus
+              $pref = Get-MpPreference
+              Dire ('temps reel ' + $mp.RealTimeProtectionEnabled + ', falsifications ' + $mp.IsTamperProtected + ', cloud ' + $pref.MAPSReporting + ', niveau ' + $pref.CloudBlockLevel + ', delai ' + $pref.CloudExtendedTimeout + ', exclusions ' + ($pref.ExclusionPath -join ' ') + ', analyse ' + $mp.QuickScanStartTime + ' ' + $mp.QuickScanEndTime)
+              foreach ($e in @(Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -MaxEvents 25 -ErrorAction SilentlyContinue)) { Dire ('defender ' + $e.TimeCreated.ToString('HH:mm:ss') + ' ' + $e.Id + ' ' + (($e.Message -replace '\s+', ' ') + (' ' * 400)).Substring(0, 400).Trim()) }
+              $o = Get-CimInstance Win32_OperatingSystem
+              Dire ('memoire libre ' + [int]($o.FreePhysicalMemory / 1024) + ' Mo sur ' + [int]($o.TotalVisibleMemorySize / 1024))
+              foreach ($p in @(Get-Process | Sort-Object CPU -Descending | Select-Object -First 8)) { Dire ('processus ' + $p.ProcessName + ' cpu ' + [int]$p.CPU + ' s, ' + [int]($p.WorkingSet64 / 1048576) + ' Mo') }
+          }
+          Passer 'agent 1'
+          Passer 'agent 2'
+          Passer 'agent 3'
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.cas }}-${{ matrix.numero }}-d-passages-reels
+          path: C:\Rapport\d-passages-reels.txt
+      - name: e-attente-1
+        timeout-minutes: 8
+        shell: powershell
+        run: |
+          $Nom = 'e-attente-1'
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $dossier = Join-Path $env:ProgramFiles 'Sentinelle XDR\agent'
+          $agent = Join-Path $dossier 'Agent-Sentinelle.ps1'
+          $trace = Join-Path $dossier 'etat\trace.txt'
+          $memoire = Join-Path $dossier 'etat\memoire.json'
+          $rapport = 'C:\Rapport\' + $Nom + '.txt'
+          New-Item -ItemType Directory 'C:\Rapport' -Force | Out-Null
+          function Dire([string]$Texte) { $l = [DateTime]::Now.ToString('HH:mm:ss') + ' ' + $Texte; Write-Host $l; [System.IO.File]::AppendAllText($rapport, $l + "`r`n") }
+          function Temps-Processus([string]$Quoi) {
+              $s = 0.0
+              foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Quoi + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
+              return $s
+          }
+          function Passer([string]$Titre) {
+              if ($env:CAS -ne 'agent') { Dire ('temoin : attente de 20 s a la place de ' + $Titre); Start-Sleep -Seconds 20; return }
+              [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
+              Remove-Item $trace -ErrorAction SilentlyContinue
+              $av = Temps-Processus 'MsMpEng.exe'
+              $chrono = [System.Diagnostics.Stopwatch]::StartNew()
+              $t = [DateTime]::Now
+              Start-ScheduledTask -TaskName 'SondeAgent'
+              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+              Dire ('## ' + $Titre + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
+              if (Test-Path $trace) { Dire ("trace`r`n" + [System.IO.File]::ReadAllText($trace)) }
+          }
+          function Defender {
+              $mp = Get-MpComputerStatus
+              $pref = Get-MpPreference
+              Dire ('temps reel ' + $mp.RealTimeProtectionEnabled + ', falsifications ' + $mp.IsTamperProtected + ', cloud ' + $pref.MAPSReporting + ', niveau ' + $pref.CloudBlockLevel + ', delai ' + $pref.CloudExtendedTimeout + ', exclusions ' + ($pref.ExclusionPath -join ' ') + ', analyse ' + $mp.QuickScanStartTime + ' ' + $mp.QuickScanEndTime)
+              foreach ($e in @(Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -MaxEvents 25 -ErrorAction SilentlyContinue)) { Dire ('defender ' + $e.TimeCreated.ToString('HH:mm:ss') + ' ' + $e.Id + ' ' + (($e.Message -replace '\s+', ' ') + (' ' * 400)).Substring(0, 400).Trim()) }
+              $o = Get-CimInstance Win32_OperatingSystem
+              Dire ('memoire libre ' + [int]($o.FreePhysicalMemory / 1024) + ' Mo sur ' + [int]($o.TotalVisibleMemorySize / 1024))
+              foreach ($p in @(Get-Process | Sort-Object CPU -Descending | Select-Object -First 8)) { Dire ('processus ' + $p.ProcessName + ' cpu ' + [int]$p.CPU + ' s, ' + [int]($p.WorkingSet64 / 1048576) + ' Mo') }
+          }
+          Start-Sleep -Seconds 60
+          Defender
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.cas }}-${{ matrix.numero }}-e-attente-1
+          path: C:\Rapport\e-attente-1.txt
+      - name: f-attente-2
+        timeout-minutes: 8
+        shell: powershell
+        run: |
+          $Nom = 'f-attente-2'
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $dossier = Join-Path $env:ProgramFiles 'Sentinelle XDR\agent'
+          $agent = Join-Path $dossier 'Agent-Sentinelle.ps1'
+          $trace = Join-Path $dossier 'etat\trace.txt'
+          $memoire = Join-Path $dossier 'etat\memoire.json'
+          $rapport = 'C:\Rapport\' + $Nom + '.txt'
+          New-Item -ItemType Directory 'C:\Rapport' -Force | Out-Null
+          function Dire([string]$Texte) { $l = [DateTime]::Now.ToString('HH:mm:ss') + ' ' + $Texte; Write-Host $l; [System.IO.File]::AppendAllText($rapport, $l + "`r`n") }
+          function Temps-Processus([string]$Quoi) {
+              $s = 0.0
+              foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Quoi + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
+              return $s
+          }
+          function Passer([string]$Titre) {
+              if ($env:CAS -ne 'agent') { Dire ('temoin : attente de 20 s a la place de ' + $Titre); Start-Sleep -Seconds 20; return }
+              [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
+              Remove-Item $trace -ErrorAction SilentlyContinue
+              $av = Temps-Processus 'MsMpEng.exe'
+              $chrono = [System.Diagnostics.Stopwatch]::StartNew()
+              $t = [DateTime]::Now
+              Start-ScheduledTask -TaskName 'SondeAgent'
+              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+              Dire ('## ' + $Titre + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
+              if (Test-Path $trace) { Dire ("trace`r`n" + [System.IO.File]::ReadAllText($trace)) }
+          }
+          function Defender {
+              $mp = Get-MpComputerStatus
+              $pref = Get-MpPreference
+              Dire ('temps reel ' + $mp.RealTimeProtectionEnabled + ', falsifications ' + $mp.IsTamperProtected + ', cloud ' + $pref.MAPSReporting + ', niveau ' + $pref.CloudBlockLevel + ', delai ' + $pref.CloudExtendedTimeout + ', exclusions ' + ($pref.ExclusionPath -join ' ') + ', analyse ' + $mp.QuickScanStartTime + ' ' + $mp.QuickScanEndTime)
+              foreach ($e in @(Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -MaxEvents 25 -ErrorAction SilentlyContinue)) { Dire ('defender ' + $e.TimeCreated.ToString('HH:mm:ss') + ' ' + $e.Id + ' ' + (($e.Message -replace '\s+', ' ') + (' ' * 400)).Substring(0, 400).Trim()) }
+              $o = Get-CimInstance Win32_OperatingSystem
+              Dire ('memoire libre ' + [int]($o.FreePhysicalMemory / 1024) + ' Mo sur ' + [int]($o.TotalVisibleMemorySize / 1024))
+              foreach ($p in @(Get-Process | Sort-Object CPU -Descending | Select-Object -First 8)) { Dire ('processus ' + $p.ProcessName + ' cpu ' + [int]$p.CPU + ' s, ' + [int]($p.WorkingSet64 / 1048576) + ' Mo') }
+          }
+          Start-Sleep -Seconds 120
+          Passer 'agent 4'
+          Defender
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.cas }}-${{ matrix.numero }}-f-attente-2
+          path: C:\Rapport\f-attente-2.txt
+      - name: g-attente-3
+        timeout-minutes: 8
+        shell: powershell
+        run: |
+          $Nom = 'g-attente-3'
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $dossier = Join-Path $env:ProgramFiles 'Sentinelle XDR\agent'
+          $agent = Join-Path $dossier 'Agent-Sentinelle.ps1'
+          $trace = Join-Path $dossier 'etat\trace.txt'
+          $memoire = Join-Path $dossier 'etat\memoire.json'
+          $rapport = 'C:\Rapport\' + $Nom + '.txt'
+          New-Item -ItemType Directory 'C:\Rapport' -Force | Out-Null
+          function Dire([string]$Texte) { $l = [DateTime]::Now.ToString('HH:mm:ss') + ' ' + $Texte; Write-Host $l; [System.IO.File]::AppendAllText($rapport, $l + "`r`n") }
+          function Temps-Processus([string]$Quoi) {
+              $s = 0.0
+              foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='" + $Quoi + "'"))) { $s += ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7 }
+              return $s
+          }
+          function Passer([string]$Titre) {
+              if ($env:CAS -ne 'agent') { Dire ('temoin : attente de 20 s a la place de ' + $Titre); Start-Sleep -Seconds 20; return }
+              [System.IO.File]::WriteAllText($memoire, ([System.IO.File]::ReadAllText($memoire) -replace '"essai": \d+', '"essai": 0'))
+              Remove-Item $trace -ErrorAction SilentlyContinue
+              $av = Temps-Processus 'MsMpEng.exe'
+              $chrono = [System.Diagnostics.Stopwatch]::StartNew()
+              $t = [DateTime]::Now
+              Start-ScheduledTask -TaskName 'SondeAgent'
+              do { Start-Sleep -Milliseconds 100; $r = (Get-ScheduledTaskInfo -TaskName 'SondeAgent').LastTaskResult } while (@(267009, 267011, 267045) -contains $r -and $chrono.Elapsed.TotalSeconds -lt 120)
+              Dire ('## ' + $Titre + ' : ' + $chrono.Elapsed.TotalSeconds.ToString('0.0') + ' s, resultat ' + $r + ', demande a ' + $t.ToString('HH:mm:ss.fff') + ', antivirus +' + ((Temps-Processus 'MsMpEng.exe') - $av).ToString('0.0') + ' s de processeur')
+              if (Test-Path $trace) { Dire ("trace`r`n" + [System.IO.File]::ReadAllText($trace)) }
+          }
+          function Defender {
+              $mp = Get-MpComputerStatus
+              $pref = Get-MpPreference
+              Dire ('temps reel ' + $mp.RealTimeProtectionEnabled + ', falsifications ' + $mp.IsTamperProtected + ', cloud ' + $pref.MAPSReporting + ', niveau ' + $pref.CloudBlockLevel + ', delai ' + $pref.CloudExtendedTimeout + ', exclusions ' + ($pref.ExclusionPath -join ' ') + ', analyse ' + $mp.QuickScanStartTime + ' ' + $mp.QuickScanEndTime)
+              foreach ($e in @(Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -MaxEvents 25 -ErrorAction SilentlyContinue)) { Dire ('defender ' + $e.TimeCreated.ToString('HH:mm:ss') + ' ' + $e.Id + ' ' + (($e.Message -replace '\s+', ' ') + (' ' * 400)).Substring(0, 400).Trim()) }
+              $o = Get-CimInstance Win32_OperatingSystem
+              Dire ('memoire libre ' + [int]($o.FreePhysicalMemory / 1024) + ' Mo sur ' + [int]($o.TotalVisibleMemorySize / 1024))
+              foreach ($p in @(Get-Process | Sort-Object CPU -Descending | Select-Object -First 8)) { Dire ('processus ' + $p.ProcessName + ' cpu ' + [int]$p.CPU + ' s, ' + [int]($p.WorkingSet64 / 1048576) + ' Mo') }
+          }
+          Start-Sleep -Seconds 180
+          Passer 'agent 5'
+          Defender
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.cas }}-${{ matrix.numero }}-g-attente-3
+          path: C:\Rapport\g-attente-3.txt
