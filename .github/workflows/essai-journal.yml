@@ -13,54 +13,77 @@ jobs:
       fail-fast: false
       matrix:
         image: [windows-2022, windows-latest]
-        n: [1, 2]
+        n: [1, 2, 3]
     runs-on: ${{ matrix.image }}
     timeout-minutes: 15
     steps:
       - shell: powershell
         run: |
-          $ErrorActionPreference = 'Continue'
+          $ErrorActionPreference = 'Stop'
           $ProgressPreference = 'SilentlyContinue'
           $canal = 'Microsoft-Windows-Windows Defender/Operational'
           $debut = Get-Date
+          New-Item -ItemType Directory 'C:\essai' -Force | Out-Null
+          icacls.exe 'C:\essai' /grant '*S-1-5-19:(OI)(CI)M' | Out-Null
           function Dire([string]$Texte) { Write-Host ((Get-Date).ToString('HH:mm:ss') + '  ' + $Texte) }
-          function Etat {
+          function Version { try { return (Get-MpComputerStatus -ErrorAction Stop).AMProductVersion } catch { return ('? ' + $_.Exception.Message) } }
+          $agent = 'Essai - Etat du PC'
+          $reveil = 'Essai - Reveil'
+          $requete = '<QueryList><Query Id="0" Path="' + $canal + '"><Select Path="' + $canal + '">*[System[(EventID=5007)]]</Select></Query></QueryList>'
+          $maj = '<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[Provider[@Name=''Microsoft-Windows-WindowsUpdateClient''] and (EventID=19)]]</Select></Query></QueryList>'
+          $quart = (Get-Date).AddMinutes(15).ToString('s')
+          $xmlAgent = '<?xml version="1.0" encoding="UTF-16"?><Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><RegistrationInfo><Author>Essai</Author></RegistrationInfo><Triggers><BootTrigger><Enabled>true</Enabled><Delay>PT3M</Delay></BootTrigger>' +
+              '<TimeTrigger><Repetition><Interval>PT15M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>' + $quart + '</StartBoundary><Enabled>true</Enabled></TimeTrigger>' +
+              '<EventTrigger><Enabled>true</Enabled><Subscription>' + [System.Security.SecurityElement]::Escape($requete) + '</Subscription></EventTrigger></Triggers><Principals><Principal id="Author"><UserId>S-1-5-19</UserId><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>' +
+              '<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT5M</ExecutionTimeLimit><Enabled>true</Enabled></Settings>' +
+              '<Actions Context="Author"><Exec><Command>C:\Windows\System32\cmd.exe</Command><Arguments>/c echo x&gt;&gt;C:\essai\debut.txt &amp; ping -n 6 127.0.0.1 &gt;nul &amp; echo x&gt;&gt;C:\essai\fin.txt &amp; exit 10</Arguments></Exec></Actions></Task>'
+          $xmlReveil = '<?xml version="1.0" encoding="UTF-16"?><Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><RegistrationInfo><Author>Essai</Author></RegistrationInfo><Triggers>' +
+              '<EventTrigger><Enabled>true</Enabled><Subscription>' + [System.Security.SecurityElement]::Escape($maj) + '</Subscription><Delay>PT15S</Delay></EventTrigger>' +
+              '<CalendarTrigger><StartBoundary>2026-01-01T12:50:00</StartBoundary><Enabled>true</Enabled><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger></Triggers>' +
+              '<Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>' +
+              '<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT1M</ExecutionTimeLimit><Enabled>true</Enabled></Settings>' +
+              '<Actions Context="Author"><Exec><Command>C:\Windows\System32\schtasks.exe</Command><Arguments>/Create /F /TN "' + $agent + '" /XML "C:\Windows\System32\Tasks\' + $agent + '"</Arguments></Exec></Actions></Task>'
+          function Nombre([string]$Fichier) { if (Test-Path $Fichier) { return @(Get-Content $Fichier).Count } else { return 0 } }
+          $script:n = 0
+          function Provoquer([string]$Quand) {
+              $script:n++; $avant = Get-Date; $d = Nombre 'C:\essai\debut.txt'
+              for ($i = 0; $i -lt 20; $i++) { try { Add-MpPreference -ExclusionPath ('C:\essai-exclusion-' + $script:n) -ErrorAction Stop; break } catch { Start-Sleep -Seconds 3 } } # Defender redemarre
+              $avant = Get-Date
+              Start-Sleep -Seconds 14
+              $vus = @(Get-WinEvent -FilterHashtable @{ LogName = $canal; Id = 5007; StartTime = $avant.AddSeconds(-2) } -ErrorAction SilentlyContinue).Count
+              Dire ('[' + $Quand + '] evenements : ' + $vus + ' ; reaction : ' + $(if ((Nombre 'C:\essai\debut.txt') -gt $d) { 'OUI' } else { 'NON' }) + ' (debuts ' + (Nombre 'C:\essai\debut.txt') + ', fins ' + (Nombre 'C:\essai\fin.txt') + ')')
+          }
+          function Etat([string]$Nom) {
+              $t = Get-ScheduledTask -TaskName $Nom; $i = Get-ScheduledTaskInfo -TaskName $Nom
+              Dire ('  ' + $Nom + ' : ' + $t.State + ', compte ' + $t.Principal.UserId + ', dernier passage ' + $i.LastRunTime + ', resultat ' + $i.LastTaskResult + ', prochain ' + $i.NextRunTime + ', manques ' + $i.NumberOfMissedRuns)
+          }
+          function Droits { $s = New-Object -ComObject Schedule.Service; $s.Connect(); return $s.GetFolder('\').GetTask($agent).GetSecurityDescriptor(4) }
+          function Reveiller { Start-ScheduledTask -TaskName $reveil; Start-Sleep -Seconds 4; Etat $reveil }
+
+          function EtatDefender {
               try { $m = Get-MpComputerStatus -ErrorAction Stop; Dire ('  Defender ' + $m.AMProductVersion + ', mode ' + $m.AMRunningMode + ', temps reel ' + $m.RealTimeProtectionEnabled + ', service ' + $m.AMServiceEnabled + ', falsifications ' + $m.IsTamperProtected) } catch { Dire ('  Defender ne repond pas : ' + $_.Exception.Message) }
           }
           function Derniers([int]$Combien) {
               try { $e = @(Get-WinEvent -LogName $canal -MaxEvents $Combien -ErrorAction Stop); foreach ($x in $e) { Write-Host ('      ' + $x.TimeCreated.ToString('dd HH:mm:ss') + ' ' + $x.Id + ' n' + $x.RecordId + ' ' + (([string]$x.Message -replace '\s+', ' ') + (' ' * 170)).Substring(0, 170).TrimEnd()) } } catch { Dire ('  lecture du journal : ' + $_.Exception.Message) }
           }
           function Canal { $l = Get-WinEvent -ListLog $canal -ErrorAction SilentlyContinue; Dire ('  journal : actif ' + $l.IsEnabled + ', ' + $l.RecordCount + ' evenements, dernier ecrit ' + $l.LastWriteTime) }
-          $script:n = 0
-          function Provoquer([string]$Quand) {
-              $script:n++; $avant = Get-Date
-              try { Add-MpPreference -ExclusionPath ('C:\essai-exclusion-' + $script:n) -ErrorAction Stop } catch { Dire ('  exclusion refusee : ' + $_.Exception.Message) }
-              Start-Sleep -Seconds 8
-              $vus = @(Get-WinEvent -FilterHashtable @{ LogName = $canal; StartTime = $avant.AddSeconds(-1) } -ErrorAction SilentlyContinue)
-              $la = @((Get-MpPreference).ExclusionPath) -contains ('C:\essai-exclusion-' + $script:n)
-              Dire ('[' + $Quand + '] exclusion en place : ' + $la + ' ; evenements ecrits : ' + $vus.Count + ' (' + (@($vus | ForEach-Object { $_.Id } | Group-Object | ForEach-Object { $_.Name + 'x' + $_.Count }) -join ' ') + ')')
-          }
           $os = Get-CimInstance Win32_OperatingSystem
-          Dire ($os.Caption + ' ' + $os.Version + ', demarre ' + $os.LastBootUpTime)
-          Etat; Canal; Derniers 12
-          Provoquer 'etat de depart'
+          Dire ($os.Caption + ' ' + $os.Version + ' ' + $env:PROCESSOR_ARCHITECTURE + ' ; Defender ' + (Version))
           Remove-MpPreference -ExclusionPath 'C:\', 'D:\' -ErrorAction SilentlyContinue
-          Provoquer 'exclusions de GitHub retirees'
-          Dire 'protection en temps reel allumee'
-          Set-MpPreference -DisableRealtimeMonitoring $false; Start-Sleep -Seconds 6; Etat; Canal; Derniers 6
-          Provoquer 'protection allumee'
-          Start-Sleep -Seconds 40
-          Provoquer 'une minute plus tard'; Canal; Derniers 6
-          Dire 'protection coupee, puis rallumee'
-          Set-MpPreference -DisableRealtimeMonitoring $true; Start-Sleep -Seconds 8; Etat; Set-MpPreference -DisableRealtimeMonitoring $false; Start-Sleep -Seconds 8; Etat; Canal; Derniers 6
-          Provoquer 'apres coupure et retour'
-          Dire 'virus d essai'
-          New-Item -ItemType Directory 'C:\EssaiVirus' -Force | Out-Null
-          $t = Get-Date
-          try { [System.IO.File]::WriteAllText('C:\EssaiVirus\eicar.com', ('X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-' + 'ANTIVIRUS-TEST-FILE!$H+H*')) } catch { Dire $_.Exception.Message }
-          Start-Sleep -Seconds 2; try { [void][System.IO.File]::ReadAllText('C:\EssaiVirus\eicar.com') } catch { Dire ('  lecture : ' + $_.Exception.Message.Trim()) }
-          Start-Sleep -Seconds 20; Canal; Derniers 6
-          Dire ('  menaces connues de Defender : ' + (@(Get-MpThreatDetection -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.ThreatID + ' ' + $_.InitialDetectionTime }) -join ' ; '))
-          wevtutil.exe gl $canal | ForEach-Object { Write-Host ('      ' + $_) }
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Register-ScheduledTask -TaskName $agent -Xml $xmlAgent -Force | Out-Null
+          Register-ScheduledTask -TaskName $reveil -Xml $xmlReveil -Force | Out-Null
+          Start-Sleep -Seconds 3
+          Provoquer 'depart'
+          EtatDefender; Canal; Derniers 8
+          Dire ('  exclusions : ' + (@((Get-MpPreference).ExclusionPath) -join ' ; '))
+          Provoquer 'deuxieme'
+          Dire 'taches retirees'
+          Unregister-ScheduledTask -TaskName $agent, $reveil -Confirm:$false; Start-Sleep -Seconds 3
+          Provoquer 'sans tache abonnee'; Canal; Derniers 4
+          Dire 'taches remises'
+          Register-ScheduledTask -TaskName $agent -Xml $xmlAgent -Force | Out-Null; Start-Sleep -Seconds 3
+          Provoquer 'tache remise'
+          logman.exe query 'EventLog-Microsoft-Windows-Windows Defender-Operational' -ets | ForEach-Object { Write-Host ('      ' + $_) }
           Dire ('fin, ' + [int]((Get-Date) - $debut).TotalSeconds + ' s')
           exit 0
