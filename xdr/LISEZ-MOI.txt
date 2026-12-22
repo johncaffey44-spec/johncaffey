@@ -1,0 +1,107 @@
+﻿SENTINELLE XDR 1.5.1 - Version ZIP : installation du SERVEUR
+=====================================================================
+
+PLUS SIMPLE : LE FICHIER .EXE
+   Sentinelle-XDR-Setup-1.5.1.exe fait la même chose avec un assistant, et
+   sert aussi pour les autres PC de la maison : un raccourci vers la console
+   et, si vous le voulez, un agent qui suit leur antivirus, leur pare-feu et
+   leurs mises à jour.
+   Cette version ZIP permet en plus de choisir les dossiers.
+
+AVANT DE COMMENCER
+- Sentinelle s'installe sur UN SEUL PC : le serveur, qui reste allumé. Il est
+  relié à la Freebox, de préférence par câble Ethernet.
+- IIS et PHP 8.5 sont installés s'ils manquent. S'ils sont déjà là, ils ne sont
+  pas remplacés.
+
+1. DÉBLOQUER LE ZIP (AVANT d'extraire)
+   Clic droit sur le fichier .zip > Propriétés > cochez « Débloquer » > OK.
+
+2. EXTRAIRE
+   Clic droit sur le .zip > « Extraire tout... » (par exemple sur le Bureau).
+   Un dossier au nom en « (1) » (ZIP téléchargé deux fois) ne pose pas de problème.
+
+3. INSTALLER
+   Ouvrez le dossier « xdr » et double-cliquez sur INSTALLER.cmd.
+   Acceptez la demande d'administrateur. Si Windows affiche « Windows a protégé
+   votre ordinateur » : « Informations complémentaires » > « Exécuter quand même ».
+
+   Le script ANALYSE d'abord sans rien modifier, puis affiche les changements
+   prévus ([à faire]). Tapez O puis Entrée pour les appliquer. Il :
+   - installe IIS, Visual C++ et PHP s'ils manquent (sources officielles,
+     signature ou empreinte vérifiée avant toute modification) ;
+   - règle php.ini seulement si besoin, après en avoir fait une copie ;
+   - fait de /xdr une application IIS à part, avec son propre pool
+     « SentinelleXDR » ;
+   - range les données dans C:\SentinelleDonnees, HORS du site, accessibles au
+     seul pool de Sentinelle (aucune autre application du serveur ne peut lire
+     la clé d'accès à votre Freebox) ;
+   - copie Sentinelle dans C:\inetpub\wwwroot\xdr (vos données et réglages sont
+     conservés lors d'une mise à jour) ;
+   - vérifie que tout répond et que les fichiers internes sont invisibles ;
+   - crée la tâche planifiée « Sentinelle XDR » (une analyse par minute) ;
+   - met la console en HTTPS, avec un certificat fabriqué par ce PC (port 443, ou
+     8443 s'il est déjà pris), et affiche le CODE DU CERTIFICAT : notez-le, les
+     autres appareils en ont besoin ;
+   - limite au réseau de la maison les règles du pare-feu ouvertes à Internet ;
+   - propose AdGuard Home (indispensable pour l'onglet Enfants).
+     Pas à pas, avec captures annotées : docs\Tutoriel-AdGuard-Home.pdf
+   Un journal complet est écrit dans ce dossier :
+   journal-installation-sentinelle-....txt
+
+4. CHOISIR LE MOT DE PASSE
+   Sur CE PC, ouvrez http://localhost/xdr/ et choisissez le mot de passe
+   (10 caractères minimum). Cette étape se fait UNIQUEMENT depuis le serveur.
+
+5. ASSOCIER LA FREEBOX
+   Paramètres > Freebox > « Associer ma Freebox », puis appuyez sur la flèche
+   droite de l'écran de la Freebox pour accepter. Ensuite, dans Freebox OS :
+   Paramètres de la Freebox > Gestion des accès > Applications > Sentinelle XDR,
+   cochez les 4 droits indiqués et décochez ceux qui ne servent pas.
+   Pas à pas, avec captures annotées : docs\Tutoriel-Associer-Freebox.pdf
+
+6. DEPUIS UN AUTRE APPAREIL DE LA MAISON (une fois sur chacun)
+   - PC Windows : lancez le fichier .exe, choisissez « Poste de consultation » et
+     saisissez le code du certificat. Un raccourci ouvre ensuite la console.
+   - Téléphone, tablette, Mac : ouvrez http://ADRESSE-DU-PC/xdr/ et suivez la page
+     (l'adresse s'affiche à la fin de l'installation).
+   Le code reste affiché sur le serveur : Paramètres > Connexion chiffrée. Ne le
+   prenez jamais dans un message ni sur une page ouverte en http://.
+   La console servait déjà en HTTP ? Changez son mot de passe ensuite.
+   Pas à pas, avec captures annotées : docs\Tutoriel-HTTPS.pdf
+
+7. SUIVRE L'ÉTAT DES PC WINDOWS (FACULTATIF)
+   L'agent envoie à la console l'état de l'antivirus, du pare-feu et des mises à
+   jour. Lecture seule : ni fichiers, ni messages, ni navigation, aucun ordre.
+   - Autres PC : case « Envoyer l'état de ce PC à la console » du fichier .exe.
+   - CE PC, installé par le ZIP : PowerShell administrateur, dans ce dossier :
+     powershell -NoProfile -ExecutionPolicy Bypass -File tools\Agent-Sentinelle.ps1 -Installer -Serveur http://localhost/xdr/
+   Puis, dans la console : Mes PC > comparez le code > Accepter.
+
+MISE À JOUR
+   Relancez INSTALLER.cmd depuis la nouvelle version : il ne refait que ce qui
+   manque, sans toucher à vos données. Relancez ensuite le fichier .exe sur les
+   PC équipés de l'agent. Depuis une version 1.4 ou plus ancienne : sur tous les
+   autres PC, avec le code du certificat.
+
+OPTIONS (invite de commandes administrateur, dans ce dossier)
+   powershell -NoProfile -ExecutionPolicy Bypass -File tools\Installer-XDR.ps1 -Simulation
+   -Simulation       analyse et affiche le plan, sans rien modifier
+   -DossierDonnees   autre dossier pour les données (ex. D:\SentinelleDonnees),
+                     gardé lors des mises à jour
+   -SansHttps        laisse la console en HTTP, ou l'y remet (à redonner à chaque
+                     mise à jour)
+   -SansPareFeu      ne touche ni au pare-feu ni au profil réseau
+   -AdGuard          installe AdGuard Home sans poser la question
+   -Desinstaller     retire l'application (les données sont conservées)
+
+EN CAS DE PROBLÈME
+- Le message affiché dit pourquoi le script s'est arrêté, et rien n'est perdu :
+  corrigez puis relancez INSTALLER.cmd.
+- Erreurs IIS fréquentes (500.19, 404.3, 500.21, 401.3, 503) : voir le tableau
+  « Dépannage » du guide complet (README.md).
+- Dans Sentinelle : Paramètres > Diagnostic vérifie l'installation.
+
+SÉCURITÉ
+Ne publiez jamais Sentinelle sur Internet (aucune redirection de port vers ce PC).
+Pour y accéder de l'extérieur, utilisez le VPN WireGuard de la Freebox ou Tailscale.
