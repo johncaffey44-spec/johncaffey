@@ -13,10 +13,12 @@ $script:DossierPhotos = $Resultats
 $racine = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $confiance = Join-Path $racine 'tools\Confiance-Https.ps1'
 . (Join-Path $racine 'tools\Installer-Https.ps1') # le faux serveur a des certificats fabriqués comme les vrais
-function Invoke-Natif([string]$Programme, [string[]]$Arguments) {
-    $texte = Natif $Programme $Arguments
-    return [pscustomobject]@{ Code = $LASTEXITCODE; Sortie = @($texte -split "`n"); Texte = $texte }
+# les fonctions de l'installateur dont ce fichier a besoin
+$arbre = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\Installer-XDR.ps1'), [ref]$null, [ref]$null)
+foreach ($fonction in $arbre.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and @('Invoke-Natif', 'Invoke-Appcmd', 'Q', 'Invoke-Http', 'Get-DerniereLigne', 'Get-Debut') -contains $_.Name }) {
+    . ([scriptblock]::Create($fonction.Extent.Text))
 }
+$script:Curl = Join-Path $env:windir 'System32\curl.exe'
 
 $ip = [string](@(Get-NetIPConfiguration | Where-Object { $null -ne $_.IPv4DefaultGateway })[0].IPv4Address[0].IPAddress)
 $raccourci = Join-Path $menu 'Sentinelle XDR.lnk'
@@ -240,13 +242,40 @@ function Controler-Https([int]$Port) {
     Verifier ('port ' + $Port + ' ouvert au seul réseau de la maison') ($regles.Count -gt 0 -and @($regles | Where-Object { @(($_ | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any' }).Count -eq 0) (@($regles | ForEach-Object { $_.DisplayName }) -join ', ')
     return $code
 }
-# Ce qu'Edge affiche à cette adresse, sans rien savoir d'une visite précédente
-function Voir-DansEdge([string]$Adresse) {
-    $vu = Join-Path $env:TEMP ('edge-' + [Guid]::NewGuid().ToString('N'))
-    $p = Start-Process -FilePath $edge -ArgumentList ('--headless=new --do-not-de-elevate --disable-gpu --no-first-run --user-data-dir="' + $vu + '" --virtual-time-budget=8000 --dump-dom ' + $Adresse) -RedirectStandardOutput ($vu + '.html') -PassThru
-    if (-not $p.WaitForExit(90000)) { $p.Kill() }
-    Start-Sleep -Seconds 2
-    return [string](Get-Content -LiteralPath ($vu + '.html') -Raw -Encoding UTF8) # lecture possible même si Edge tient encore le fichier
+# Ce qu'Edge affiche à cette adresse, sans rien savoir d'une visite précédente : l'adresse où il arrive, puis la page.
+# Par son interface de mise au point : son option --dump-dom ne rend rien après une redirection ou un avertissement.
+$script:PortEdge = 9300
+function Lire-Onglet([string]$Prise) {
+    $jeton = [System.Threading.CancellationToken]::None
+    $liaison = New-Object System.Net.WebSockets.ClientWebSocket
+    try {
+        [void]$liaison.ConnectAsync([Uri]$Prise, $jeton).Wait(10000)
+        $question = [System.Text.Encoding]::UTF8.GetBytes('{"id":1,"method":"Runtime.evaluate","params":{"expression":"location.href + ''\\n'' + document.documentElement.outerHTML"}}')
+        [void]$liaison.SendAsync([ArraySegment[byte]]::new($question), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $jeton).Wait(10000)
+        $morceaux = New-Object System.IO.MemoryStream
+        $tampon = New-Object byte[] 65536
+        do {
+            $reponse = $liaison.ReceiveAsync([ArraySegment[byte]]::new($tampon), $jeton)
+            if (-not $reponse.Wait(10000)) { throw 'Edge ne répond pas' }
+            $morceaux.Write($tampon, 0, $reponse.Result.Count)
+        } until ($reponse.Result.EndOfMessage)
+    } finally { $liaison.Dispose() }
+    return [string]([System.Text.Encoding]::UTF8.GetString($morceaux.ToArray()) | ConvertFrom-Json).result.result.value
+}
+function Voir-DansEdge([string]$Adresse, [string]$Attendu) {
+    $script:PortEdge++
+    $visite = 'edge-' + [Guid]::NewGuid().ToString('N')
+    Start-Process -FilePath $edge -ArgumentList ('--headless=new --do-not-de-elevate --disable-gpu --no-first-run --remote-debugging-port=' + $script:PortEdge + ' --user-data-dir="' + (Join-Path $env:TEMP $visite) + '" ' + $Adresse)
+    $limite = (Get-Date).AddSeconds(60)
+    do {
+        Start-Sleep -Seconds 1
+        try {
+            $onglets = @((Invoke-RestMethod ('http://127.0.0.1:' + $script:PortEdge + '/json/list') -TimeoutSec 5) | Where-Object { $_.type -eq 'page' })
+            $page = Lire-Onglet $onglets[0].webSocketDebuggerUrl
+        } catch { $page = [string]$_.Exception.Message }
+    } until ($page -match $Attendu -or (Get-Date) -gt $limite)
+    Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { [string]$_.CommandLine -match $visite } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    return $page
 }
 function Extrait([string]$Html) { return $Html.Substring(0, [Math]::Min(500, $Html.Length)) }
 
@@ -257,6 +286,30 @@ Controler-SansHttps 'avec /HTTPS=0'
 Verifier 'adresse en clair pour les autres appareils' ((Lire-Serveur) -eq $clair) (Lire-Serveur)
 Verifier 'mot de passe créé' ((Demander ($base + 'api.php?action=setup') $motDePasse).Code -eq 200)
 Verifier 'connexion en clair depuis un autre appareil : acceptée' ((Demander ($clair + 'api.php?action=login') $motDePasse).Code -eq 200)
+
+Titre 'Mise en place qui échoue : tout est remis comme avant'
+$site = 'Default Web Site'
+function Voir-Ports { return ((Natif $appcmd @('list', 'site')) + ' ' + (@(Get-LiaisonsCertificat | ForEach-Object { $_.Adresse + '=' + $_.Empreinte }) -join ' ')) }
+function Controler-Retour([string]$Quand) {
+    Controler-SansHttps $Quand
+    Start-Sleep -Seconds 3
+    $reponse = Demander ($clair + 'api.php?action=session')
+    Verifier ('sites et ports comme avant, console en marche ' + $Quand) ((Voir-Ports) -eq $portsAvant -and $reponse.Code -eq 200) ((Voir-Ports) + ' ' + $reponse.Code)
+}
+$portsAvant = Voir-Ports
+$refus = Install-Https (Get-EtatHttps @($ip) $true) $site '/page-absente/'
+Verifier 'console muette en HTTPS : échec annoncé' ($refus -match '404') $refus
+Controler-Retour 'après cet échec'
+$prise = New-Object System.Net.Sockets.Socket('InterNetwork', 'Stream', 'Tcp')
+$prise.ExclusiveAddressUse = $true
+$prise.Bind((New-Object System.Net.IPEndPoint([System.Net.IPAddress]::Any, 9443)))
+$etat = Get-EtatHttps @($ip) $true
+$etat.Port = 9443 # pris à l'instant par un autre programme : IIS arrête alors tout le site, donc aussi les autres applications
+$refus = Install-Https $etat $site '/xdr/'
+$prise.Close()
+Verifier 'port qu''IIS ne peut pas ouvrir : échec annoncé' ($refus -ne '') $refus
+Write-Host ('          ' + $refus)
+Controler-Retour 'après ce port refusé'
 
 Titre 'Certificat fait à la main avec le guide de la version 1.4, puis mise à jour'
 $manuel = New-SelfSignedCertificate -FriendlyName 'Sentinelle XDR' -Subject ('CN=' + $env:COMPUTERNAME) -TextExtension ('2.5.29.17={text}DNS=' + $env:COMPUTERNAME + '&DNS=localhost&IPAddress=' + $ip) -CertStoreLocation Cert:\LocalMachine\My -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddDays(820)
@@ -273,18 +326,18 @@ Verifier 'une seule liaison HTTPS dans IIS' ([regex]::Matches((Natif $appcmd @('
 Write-Host ('  nom en .local : ' + (Natif 'curl.exe' @('-s', '--ssl-no-revoke', '-m', '10', '-o', 'NUL', '-w', '%{http_code} %{remote_ip} %{errormsg}', ('https://' + $env:COMPUTERNAME.ToLowerInvariant() + '.local/xdr/'))))
 
 Titre 'Dans Edge'
-foreach ($adresse in @(('https://' + $ip + '/xdr/'), ('https://' + $env:COMPUTERNAME + '/xdr/'))) {
-    $html = Voir-DansEdge $adresse
-    Verifier ($adresse + ' : ouvert sans avertissement') ($html -match 'type="password"' -and $html -notmatch 'ERR_CERT') (Extrait $html)
+foreach ($adresse in @(('https://' + $ip + '/xdr/'), ('https://' + $env:COMPUTERNAME.ToLowerInvariant() + '/xdr/'))) {
+    $html = Voir-DansEdge $adresse 'type="password"'
+    Verifier ($adresse + ' : ouvert sans avertissement') ($html.StartsWith($adresse) -and $html -match 'type="password"') (Extrait $html)
 }
-$html = Voir-DansEdge $clair
-Verifier ($clair + ' : passe tout seul en HTTPS') ($html -match 'type="password"') (Extrait $html)
+$html = Voir-DansEdge $clair '^https:[\s\S]*type="password"'
+Verifier ($clair + ' : passe tout seul en HTTPS') ($html.StartsWith('https://' + $ip + '/xdr/') -and $html -match 'type="password"') (Extrait $html)
 $autorite = @(Lister-Autorites)[0]
 Remove-Item -LiteralPath $autorite.PSPath -Force # comme sur un PC qui ne connaît pas encore le serveur
-$html = Voir-DansEdge $clair
-Verifier 'PC inconnu : page d''aide, sans champ pour le mot de passe' ($html -match 'certificat' -and $html -notmatch 'type="password"') (Extrait $html)
+$html = Voir-DansEdge $clair 'Où est le code'
+Verifier 'PC inconnu : page d''aide, sans champ pour le mot de passe' ($html.StartsWith($clair) -and $html -match 'Où est le code' -and $html -notmatch 'type="password"') (Extrait $html)
 Verifier 'PC inconnu : le code n''est pas montré en clair' (-not $html.Contains($code))
-$html = Voir-DansEdge ('https://' + $ip + '/xdr/')
+$html = Voir-DansEdge ('https://' + $ip + '/xdr/') 'ERR_CERT'
 Verifier 'PC inconnu : Edge avertit' ($html -match 'ERR_CERT_AUTHORITY_INVALID') (Extrait $html)
 Verifier 'Confiance-Https.ps1 avec la vraie console' ((Faire-Confiance $clair $code) -eq 0 -and (Demander ('https://' + $ip + '/xdr/')).Code -eq 200) $script:Dit
 Remove-ItemProperty -LiteralPath $cleProduit -Name 'Autorite' # ce PC reste le serveur, pas un poste
@@ -311,6 +364,10 @@ Titre 'Serveur qui a changé d''adresse'
 Remove-CertificatsHttps @(Get-FeuillesHttps)
 Add-RacineHttps (New-CertificatsHttps @(Get-NomsHttps) @('192.168.77.77')) # comme si l'installation datait de l'ancienne adresse
 Relier-Certificat 443 @(Get-FeuillesHttps)[0].Thumbprint
+$portsAvant = Voir-Ports
+$refus = Install-Https (Get-EtatHttps @($ip) $true) $site '/page-absente/'
+$compte = [string]@(Lister-Autorites).Count + ' ' + @(Get-FeuillesHttps).Count + ' ' + @(Lister-ClesHttps).Count
+Verifier 'nouveau certificat en échec : l''ancien reste en place, seul' ($refus -match '404' -and (Voir-Ports) -eq $portsAvant -and $compte -eq '1 5 1') ($refus + ' ' + $compte + ' ' + (Voir-Ports))
 Verifier 'mise à jour' ((Lancer $setup '/S') -eq 0)
 Montrer-Journal
 Verifier 'raison donnée' ($script:Journal -match 'l''adresse de ce PC a changé')
@@ -324,11 +381,28 @@ Controler-SansHttps 'après /HTTPS=0'
 Verifier 'port 443 rendu' ((Natif $appcmd @('list', 'site')) -notmatch 'https/' -and @(Get-LiaisonsCertificat | Where-Object { $_.Port -eq 443 }).Count -eq 0) (Natif $appcmd @('list', 'site'))
 Verifier 'la console accepte de nouveau les connexions en clair' ((Lire-Serveur) -eq $clair -and (Demander ($clair + 'api.php?action=login') $motDePasse).Code -eq 200) (Lire-Serveur)
 
-Titre 'Port 443 déjà pris par un autre site'
+Titre 'Site déjà en HTTPS avec un autre certificat'
 $autre = New-SelfSignedCertificate -DnsName 'autre-site.test' -CertStoreLocation Cert:\LocalMachine\My
+Relier-Certificat 443 $autre.Thumbprint
+Write-Host ('  ' + (Natif $appcmd @('set', 'site', '/site.name:Default Web Site', "/+bindings.[protocol='https',bindingInformation='*:443:']")))
+Start-Sleep -Seconds 4
+function Controler-Port443([string]$Quand) {
+    $r = Natif 'curl.exe' @('-sk', ('https://' + $ip + '/xdr/api.php?action=session'))
+    Verifier ('l''adresse en HTTPS qui existait marche toujours, avec son certificat, ' + $Quand) ($r -match '"https":true' -and @(Get-LiaisonsCertificat | Where-Object { $_.Adresse -eq '0.0.0.0:443' })[0].Empreinte -eq $autre.Thumbprint) $r
+}
+Controler-Port443 'au départ'
+Verifier 'mise à jour' ((Lancer $setup '/S') -eq 0)
+Montrer-Journal
+[void](Controler-Https 8443)
+Controler-Port443 'à côté de celle de Sentinelle'
+Verifier 'HTTPS de Sentinelle retiré' ((Lancer $setup '/S /HTTPS=0') -eq 0)
+Controler-SansHttps 'de Sentinelle'
+Controler-Port443 'après ce retrait'
+Write-Host ('  ' + (Natif $appcmd @('set', 'site', '/site.name:Default Web Site', "/-bindings.[protocol='https',bindingInformation='*:443:']")))
+
+Titre 'Port 443 déjà pris par un autre site'
 New-Item -ItemType Directory 'C:\inetpub\autre' | Out-Null
 Set-Content 'C:\inetpub\autre\index.html' 'autre site'
-Relier-Certificat 443 $autre.Thumbprint
 Write-Host ('  ' + (Natif $appcmd @('add', 'site', '/name:Autre', '/bindings:https/*:443:', '/physicalPath:C:\inetpub\autre')))
 Start-Sleep -Seconds 4
 function Controler-AutreSite([string]$Quand) {

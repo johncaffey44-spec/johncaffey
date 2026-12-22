@@ -227,6 +227,8 @@ Sans HTTPS, votre mot de passe traverse le réseau de la maison en clair : un ap
 
 **Où lire le code du certificat ?** Sur le serveur, à la fin de l'installation, puis dans Sentinelle : Paramètres › *Connexion chiffrée*. Il est aussi affiché sur les appareils déjà passés en HTTPS : « Mes PC » › *Ajouter un PC*. Ne le prenez jamais dans un message, ni sur la page d'aide ouverte en `http://` : c'est là qu'un intrus afficherait le sien.
 
+![À gauche, le serveur affiche le code du certificat ; à droite, un autre PC le demande](docs/captures/code-certificat.png)
+
 **Ensuite, changez le mot de passe de la console** s'il a déjà servi en HTTP : quelqu'un a pu le noter. Et gardez l'habitude de l'ouvrir par son raccourci : sans cadenas dans la barre d'adresse, ne tapez pas le mot de passe.
 
 **Ce que vaut ce certificat**
@@ -447,7 +449,7 @@ Paramètres › **Diagnostic** vérifie automatiquement PHP, les extensions, les
 - la tâche planifiée, les droits NTFS, le pare-feu, les fichiers internes invisibles, AdGuard Home ;
 - la **mise à jour d'une version 1.2.2** installée par le ZIP, données rangées dans un autre dossier, à côté d'autres applications du même site IIS : données retrouvées, autres applications intactes ;
 - **l'agent** : accord donné ou refusé, console éteinte ou trop ancienne, PC sur un autre réseau, scripts bridés par Windows, pare-feu coupé puis remis, virus d'essai EICAR, exclusion ajoutée à l'antivirus, mise à jour sans nouvel accord, retrait annoncé à la console ;
-- **le HTTPS** : certificat fabriqué, refait quand l'adresse change, renouvelé (date avancée de deux ans), retiré, à côté d'un autre site qui occupe déjà le port 443 ; code juste, faux ou absent sur un poste ; dix-neuf certificats piégés, tous refusés ; console ouverte dans Edge sans avertissement, par son adresse et par le nom du PC ;
+- **le HTTPS** : certificat fabriqué, refait quand l'adresse change, renouvelé (date avancée de deux ans), retiré ; site déjà en HTTPS avec un autre certificat, ou autre site sur le port 443 : intacts ; mise en place qui échoue : tout revient comme avant ; code juste, faux ou absent sur un poste ; dix-neuf certificats piégés, tous refusés ; console ouverte dans Edge sans avertissement, par son adresse et par le nom du PC ;
 - un `C:\PHP` créé à la main et un site ouvert en écriture à toutes les applications : l'avertissement, les commandes de ce guide, leur retour en arrière, et le refus fait ensuite à une autre application qui tente d'écrire.
 
 Limites : ces Windows sont en **anglais**, et il n'y a pas de Windows 11 sur processeur Intel ou AMD chez GitHub. L'agent n'a été essayé ni sur Windows 10, ni à côté d'un antivirus d'un autre éditeur que Microsoft. La page d'aide du HTTPS a été affichée comme sur un iPhone et un Android, mais l'installation du certificat n'a été essayée sur aucun vrai téléphone. Les scripts ne s'appuient sur aucun texte traduit (comptes, droits et fonctionnalités sont désignés par leur identifiant), mais les réglages particuliers de votre IIS et de votre `php.ini` n'ont pas pu être reproduits.

@@ -315,6 +315,8 @@ function Test-Https([string]$Url) {
     return $dernier
 }
 
+function Get-EtatSite([string]$Site) { return (Invoke-Appcmd ('list site ' + (Q $Site) + ' /text:state')).Texte.Trim() }
+
 # Met HTTPS en place, ou le remet en état. En cas d'échec, tout est remis comme avant et la raison est rendue ('' : réussi).
 function Install-Https($Etat, [string]$Site, [string]$CheminUrl) {
     $liaisonIis = 'https/*:' + $Etat.Port + ':'
@@ -324,6 +326,7 @@ function Install-Https($Etat, [string]$Site, [string]$CheminUrl) {
     $nouvelles = @()
     $liaisonAjoutee = $false
     $echec = ''
+    $enMarche = Get-EtatSite $Site # la console vient de répondre : c'est donc l'état d'un site qui marche
     try {
         if ($Etat.Action -ne 'garder') {
             $anciennes = @($Etat.Feuilles)
@@ -339,7 +342,7 @@ function Install-Https($Etat, [string]$Site, [string]$CheminUrl) {
             if ($r.Code -eq 0) { $liaisonAjoutee = $true } else { $echec = 'IIS : ' + (Get-Debut $r.Texte) }
         }
         # une liaison qu'IIS ne peut pas ouvrir arrêterait tout le site, donc aussi vos autres applications
-        if ($echec -eq '' -and (Invoke-Appcmd ('list site ' + (Q $Site) + ' /text:state')).Texte.Trim() -ne 'Started') { $echec = 'IIS n''a pas pu ouvrir le port ' + $Etat.Port }
+        if ($echec -eq '' -and (Get-EtatSite $Site) -ne $enMarche) { $echec = 'IIS n''a pas pu ouvrir le port ' + $Etat.Port }
         foreach ($hote in @('localhost', $Etat.Adresses[0])) {
             if ($echec -ne '') { break }
             $echec = Test-Https ('https://' + $hote + ':' + $Etat.Port + $CheminUrl + 'api.php?action=session')
@@ -355,7 +358,7 @@ function Install-Https($Etat, [string]$Site, [string]$CheminUrl) {
         if ($liaisonAjoutee) { [void](Invoke-Appcmd ('set site /site.name:' + (Q $Site) + ' /-bindings.' + $cleIis)) }
         if ($avant.Count -gt 0) { [void](Set-LiaisonHttps $Etat.Port $avant[0].Empreinte) }
         else { [void](Invoke-Natif $script:Netsh @('http', 'delete', 'sslcert', ('ipport=0.0.0.0:' + $Etat.Port))) }
-        if ((Invoke-Appcmd ('list site ' + (Q $Site) + ' /text:state')).Texte.Trim() -ne 'Started') { [void](Invoke-Appcmd ('start site /site.name:' + (Q $Site))) }
+        if ((Get-EtatSite $Site) -ne $enMarche) { [void](Invoke-Appcmd ('start site /site.name:' + (Q $Site))) }
         if ($null -ne $Etat.Racine -and $Etat.Action -ne 'garder') {
             Remove-CertificatsHttps @(Get-FeuillesHttps | Where-Object { $_.Issuer -eq $Etat.Racine.Subject })
         }
