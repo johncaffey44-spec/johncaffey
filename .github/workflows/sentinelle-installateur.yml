@@ -20,7 +20,7 @@ concurrency:
 jobs:
   construire:
     name: Construire
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # la version de NSIS reste la même d'une construction à l'autre
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4

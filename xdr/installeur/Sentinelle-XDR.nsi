@@ -490,9 +490,9 @@ Function TesterServeur
     StrCpy $2 "api.php?action=session"
     Delete "$PLUGINSDIR\reponse.txt"
     ; -k : un certificat fait maison ne doit pas empêcher de reconnaître le serveur (aucune donnée n'est envoyée)
-    StrCpy $R2 '"$SYSDIR\curl.exe" -s -k -m 4 -o "$PLUGINSDIR\reponse.txt" "$Serveur$2"'
+    StrCpy $R2 '"$SYSDIR\curl.exe" -s -k --connect-timeout 3 -m 8 -o "$PLUGINSDIR\reponse.txt" "$Serveur$2"'
     Call LancerCommande
-    StrCpy $0 8000
+    StrCpy $0 10000
     Call AttendreCommande
     StrCpy $1 ""
     ${If} $0 == "0"
@@ -526,15 +526,17 @@ FunctionEnd
 ; Page : rôle de ce PC
 ; -----------------------------------------------------------------------------
 Function PageRole
-  !insertmacro MUI_HEADER_TEXT "Rôle de ce PC" "Un seul PC sert de serveur ; les autres ouvrent sa console."
   ${If} $DejaServeur = 0
   ${AndIf} $ServeurCherche != 1
     StrCpy $ServeurCherche 1
     Call NormaliserAdresse
     ${If} $0 == ""
+      !insertmacro MUI_HEADER_TEXT "Rôle de ce PC" "Recherche de votre serveur Sentinelle sur le réseau..."
+      System::Call 'user32::RedrawWindow(p $HWNDPARENT, p 0, p 0, i 0x185)' ; la fenêtre ne se redessine pas pendant la recherche
       Call TesterServeur
     ${EndIf}
   ${EndIf}
+  !insertmacro MUI_HEADER_TEXT "Rôle de ce PC" "Un seul PC sert de serveur ; les autres ouvrent sa console."
 
   nsDialogs::Create 1018
   Pop $0

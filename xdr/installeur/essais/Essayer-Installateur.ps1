@@ -393,7 +393,7 @@ Verifier-Depuis 'ecrire' 'C:\inetpub\wwwroot\xdr\essai.txt' 'refuse'
 Verifier-Depuis 'modifier' 'C:\inetpub\wwwroot\xdr\api.php' 'refuse'
 Verifier-Depuis 'lire' 'C:\SentinelleDonnees\xdr.sqlite' 'refuse'
 Verifier-Depuis 'ecrire' 'C:\inetpub\wwwroot\boussole\essai.txt' 'possible' # ses propres droits n'ont pas changé
-Verifier 'C:\PHP ouvert aux autres applications : signalé' ($script:Journal -match 'C:\\PHP est modifiable par «')
+Verifier 'C:\PHP ouvert aux autres applications : signalé, avec le chemin du guide' ($script:Journal -match 'C:\\PHP est modifiable par «[^\r\n]*\\paquet\\README\.md,' -and (Test-Path (Join-Path $programme 'paquet\README.md')))
 Verifier-Depuis 'ecrire' 'C:\PHP\essai.txt' 'possible' # signalé, mais pas modifié : ce PHP est commun
 
 Titre 'README.md : réserver le dossier de PHP aux administrateurs'

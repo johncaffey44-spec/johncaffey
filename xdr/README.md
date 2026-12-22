@@ -47,6 +47,8 @@ Tableau de bord **local** pour surveiller et protéger le réseau d'une **Freebo
 
 ### Le fichier .exe, pour tous les PC de la maison
 
+![L'installateur : rôle du PC, puis liste des changements](docs/captures/installateur.png)
+
 `Sentinelle-XDR-Setup-1.3.0.exe` demande d'abord le rôle du PC :
 
 | Rôle | Sur quels PC | Ce qu'il installe |
@@ -168,7 +170,7 @@ Sous Windows 11, un dossier créé à la main à la racine de `C:` est **modifia
 
 Dans un terminal **administrateur** (PowerShell ou invite de commandes), une ligne après l'autre :
 
-1. Sauvegardez les droits actuels :
+1. Sauvegardez les droits actuels (la commande annonce 0 fichier traité, c'est normal : vérifiez que `C:\droits-php.txt` existe) :
 
 ```bash
 icacls C:\PHP /save C:\droits-php.txt /T /C /Q

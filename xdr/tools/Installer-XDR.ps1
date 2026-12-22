@@ -795,7 +795,9 @@ try {
         # PHP est commun à toutes les applications web : on signale, sans rien changer dans leur dos
         $sidsPhp = @(Get-SidModifiant @($phpDir, $script:PhpCgi, $ini, $extDir))
         if ($sidsPhp.Count -gt 0) {
-            Write-Attention ('Le dossier ' + $phpDir + ' est modifiable par ' + (Get-NomsComptes $sidsPhp) + ', donc par vos autres applications web : si l''une d''elles était piratée, elle pourrait modifier PHP et lire les données de Sentinelle. Les commandes pour le protéger sont dans README.md, « Réserver le dossier de PHP aux administrateurs ».')
+            $guide = 'README.md'
+            if (-not $Simulation) { $guide = Join-Path $sourceDir $guide } # pendant l'analyse, l'assistant .exe travaille dans un dossier temporaire
+            Write-Attention ('Le dossier ' + $phpDir + ' est modifiable par ' + (Get-NomsComptes $sidsPhp) + ', donc par vos autres applications web : si l''une d''elles était piratée, elle pourrait modifier PHP et lire les données de Sentinelle. Les commandes pour le protéger sont dans ' + $guide + ', « Réserver le dossier de PHP aux administrateurs ».')
         } else { Write-Ok ($phpDir + ' : les autres applications web ne peuvent pas modifier PHP') }
         $latin1 = [System.Text.Encoding]::GetEncoding(28591)
         $texteIniOrigine = $latin1.GetString([System.IO.File]::ReadAllBytes($ini))
